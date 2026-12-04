@@ -1,9 +1,13 @@
-# camera-nvr
+# ip-camera-pi-nvr
 
 Grava uma câmera IP (RTSP, H.265) **sem recodificar** (`ffmpeg -c copy`) num disco, pendrive, cartão ou pasta do
 seu servidor (feito para um Raspberry Pi 3B+), mantém as últimas 72 h e serve uma página web local com:
 ao vivo (H.265 direto ou H.264 sob demanda), movimento da câmera (PTZ/ONVIF), linha do tempo das gravações,
 informações do armazenamento e login. Tudo em containers, sem banco de dados (só arquivos JSON).
+
+**Câmera testada:** ICSee X3-WQ-B (H.265, RTSP, PTZ por ONVIF na porta 8899). Deve funcionar com outras câmeras IP
+que entreguem RTSP e, para o movimento, ONVIF; o que muda de modelo para modelo é a URL RTSP (`RTSP_URL`), a porta
+ONVIF e o sentido do pan (veja "Movimento"). Se tentar com outro modelo, abra uma issue contando o resultado.
 
 ```
 Câmera --RTSP--> [recorder]   --mp4 de 10 min--> REC_DIR (HDD, pendrive, cartão ou pasta)
@@ -104,7 +108,7 @@ O `ffmpeg` **só roda enquanto alguém assiste** (heartbeat a cada 10 s; sem ele
 | Modo | Fonte | Processamento | CPU medida (Pi 3B+) |
 |---|---|---|---|
 | **H.265 · direto** | stream principal | cópia (`-c copy`) | ~3,5% |
-| **H.264 · compatível** | substream | converte (`libx264 ultrafast`) | ~37% de um núcleo, 68 MB |
+| **H.264 · compatível** | substream | converte (`libx264 ultrafast`) | ~70% de um núcleo (Pi 3B+ em Wi-Fi, medido em uso real) |
 
 HLS fMP4 (segmentos de 2 s) num volume tmpfs em RAM. Atraso ~4-5 s. Um modo por vez para todos. Safari/iOS usa HLS
 nativo; os demais usam `hls.js` (vendorizado em `web/hls.min.js`, v1.5.17). O modo H.265 depende de o aparelho
@@ -132,6 +136,21 @@ fragmentado e não permite pular.
 ## Observações
 
 - O vídeo gravado é H.265: o navegador pode não reproduzir. Use "Baixar" + VLC, ou a pasta pela rede.
-- As imagens (`alpine`, `nginx-unprivileged`) ainda não estão fixadas por digest (TODO).
 - Containers: usuário não-root, `cap_drop ALL`, rootfs somente leitura, limites de CPU/memória, redes separadas
   (o controller fica numa rede interna, sem internet).
+- As imagens base (`alpine`, `nginx-unprivileged`) usam tags de versão, não digest. Para uso mais rígido, fixe o
+  digest (`image: nome@sha256:...`) no `docker-compose.yaml` e no `tools/Dockerfile`.
+
+## Contribuindo e segurança do repositório
+
+Este repositório vem com um guardrail em `.githooks/` que impede commitar segredos e dados pessoais (senhas, tokens,
+chaves, IPs, e-mails, `.env`, vídeos). Depois de clonar, ative-o uma vez:
+
+```
+./.githooks/install.sh
+```
+
+Ele também bloqueia mensagens de commit com coautoria de IA e envios para fora da conta do dono do repositório; se for
+fazer fork, ajuste a regra de destino em `.githooks/pre-push`. Para linhas legítimas que o scanner confundir com dado
+sensível, use o comentário `guardrail:allow` na própria linha. Não use `git commit --no-verify`.
+Nunca coloque credenciais reais em issues ou pull requests.
