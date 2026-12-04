@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Entrar · Câmera NVR</title>
+<style>
+  :root { --bg:#fff; --fg:#1a1a1a; --mut:#666; --bd:#ddd; --ac:#0b6bcb; --acfg:#fff; --err:#f8d7da; --sel:#e8f1fb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14161a; --fg:#e6e6e6; --mut:#9aa0a6; --bd:#2c3037; --ac:#6cb2ff; --acfg:#0b1220; --err:#42191d; --sel:#1b2a3d; }
+  }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui,sans-serif;
+         min-height:100vh; display:grid; place-items:center; padding:16px; box-sizing:border-box; }
+  form { width:min(380px, 100%); border:1px solid var(--bd); border-radius:12px; padding:20px; box-sizing:border-box; }
+  form[hidden], .step[hidden] { display:none; }
+  h1 { font-size:1.25rem; margin:0 0 14px; }
+  h2 { font-size:1rem; margin:0 0 6px; }
+  p.mut { color:var(--mut); font-size:.9rem; margin:0 0 8px; }
+  code { background:var(--bd); border-radius:4px; padding:1px 5px; font-size:.85em; }
+  label.f { display:block; font-size:.9rem; color:var(--mut); margin:10px 0 4px; }
+  input[type=text], input[type=password] { width:100%; box-sizing:border-box; font:inherit; color:inherit; background:transparent;
+          border:1px solid var(--bd); border-radius:8px; padding:9px 10px; }
+  button { margin-top:16px; width:100%; font:inherit; color:var(--acfg); background:var(--ac); border:0;
+           border-radius:8px; padding:10px; cursor:pointer; }
+  button.sec { background:transparent; color:var(--ac); border:1px solid var(--bd); }
+  button:disabled { opacity:.5; cursor:wait; }
+  .btns { display:flex; gap:10px; } .btns button { flex:1; }
+  .err { margin-top:12px; padding:8px 10px; border-radius:8px; background:var(--err); display:none; }
+  .opt { display:flex; gap:10px; align-items:flex-start; border:1px solid var(--bd); border-radius:10px; padding:10px 12px; margin:8px 0; cursor:pointer; }
+  .opt:has(input:checked) { border-color:var(--ac); background:var(--sel); }
+  .opt input { margin-top:4px; }
+  .opt b { display:block; } .opt span { color:var(--mut); font-size:.85rem; }
+  .dots { color:var(--mut); font-size:.85rem; margin-bottom:10px; }
+</style>
+</head>
+<body>
+<form id="f" hidden>
+  <h1>Câmera NVR</h1>
+  <label class="f" for="user">Usuário</label>
+  <input id="user" name="user" type="text" autocomplete="username" autocapitalize="none" required>
+  <label class="f" for="pw">Senha</label>
+  <input id="pw" name="password" type="password" autocomplete="current-password" required>
+  <button id="go" type="submit">Entrar</button>
+  <div id="err" class="err" role="alert"></div>
+</form>
+
+<!-- Primeiro acesso: aparece só enquanto não existe nenhum usuário -->
+<form id="wiz" hidden>
+  <h1>Primeiro acesso</h1>
+  <div class="step" id="s1">
+    <div class="dots">Passo 1 de 2 · Conta</div>
+    <p class="mut">Código de configuração: ele aparece nos logs do servidor
+      (<code>docker compose logs controller</code>).</p>
+    <label class="f" for="w-code">Código</label>
+    <input id="w-code" type="text" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX" spellcheck="false">
+    <label class="f" for="w-user">Usuário</label>
+    <input id="w-user" type="text" autocomplete="username" autocapitalize="none" placeholder="3 a 32 caracteres">
+    <label class="f" for="w-pw">Senha (mínimo 10 caracteres)</label>
+    <input id="w-pw" type="password" autocomplete="new-password">
+    <label class="f" for="w-pw2">Repita a senha</label>
+    <input id="w-pw2" type="password" autocomplete="new-password">
+    <button type="button" id="w-next">Continuar</button>
+  </div>
+  <div class="step" id="s2" hidden>
+    <div class="dots">Passo 2 de 2 · Onde as gravações ficam?</div>
+    <p class="mut">Isso muda o que a página mostra sobre o armazenamento. A pasta em si é definida no arquivo <code>.env</code>.</p>
+    <label class="opt"><input type="radio" name="mode" value="hdd" checked>
+      <div><b>HDD ou SSD externo</b><span>Temperatura e saúde (SMART), espaço e botões para montar/desmontar com segurança.</span></div></label>
+    <label class="opt"><input type="radio" name="mode" value="flash">
+      <div><b>Cartão SD, pendrive ou memória flash</b><span>Espaço e estimativa de desgaste pela escrita. Sem SMART.</span></div></label>
+    <label class="opt"><input type="radio" name="mode" value="folder">
+      <div><b>Pasta comum</b><span>Só o espaço usado e livre.</span></div></label>
+    <div class="btns">
+      <button type="button" class="sec" id="w-back">Voltar</button>
+      <button type="submit" id="w-go">Concluir</button>
+    </div>
+  </div>
+  <div id="w-err" class="err" role="alert"></div>
+</form>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const HDR = { 'Content-Type': 'application/json', 'X-NVR': '1' };
+
+/* ---- login ---- */
+const f = $('f'), err = $('err'), go = $('go');
+f.onsubmit = async (e) => {
+  e.preventDefault(); err.style.display = 'none'; go.disabled = true;
+  try {
+    const r = await fetch('api/login', { method: 'POST', headers: HDR,
+      body: JSON.stringify({ user: f.user.value, password: f.password.value }) });
+    if (r.ok) { location.replace('/'); return; }
+    const j = await r.json().catch(() => ({}));
+    err.textContent = r.status === 429
+      ? `Muitas tentativas. Tente de novo em ${Math.ceil((j.retry_after || 600) / 60)} min.`
+      : 'Usuário ou senha inválidos.';
+  } catch (x) { err.textContent = 'Sem resposta do servidor.'; }
+  err.style.display = 'block'; go.disabled = false; f.password.value = '';
+};
+
+/* ---- primeiro acesso ---- */
+const wiz = $('wiz'), werr = $('w-err');
+const showErr = (t) => { werr.textContent = t; werr.style.display = t ? 'block' : 'none'; };
+const step = (n) => { $('s1').hidden = n !== 1; $('s2').hidden = n !== 2; showErr(''); };
+
+$('w-next').onclick = () => {
+  if (!$('w-code').value.trim()) return showErr('Digite o código que aparece nos logs.');
+  if (!/^[A-Za-z0-9._@-]{3,32}$/.test($('w-user').value)) return showErr('Usuário: 3 a 32 caracteres (letras, números, . _ @ -).');
+  if ($('w-pw').value.length < 10) return showErr('A senha precisa ter pelo menos 10 caracteres.');
+  if ($('w-pw').value !== $('w-pw2').value) return showErr('As senhas não conferem.');
+  step(2);
+};
+$('w-back').onclick = () => step(1);
+wiz.onsubmit = async (e) => {
+  e.preventDefault(); if ($('s2').hidden) return $('w-next').click();
+  showErr(''); $('w-go').disabled = true;
+  try {
+    const r = await fetch('api/setup', { method: 'POST', headers: HDR, body: JSON.stringify({
+      code: $('w-code').value, user: $('w-user').value, password: $('w-pw').value,
+      mode: wiz.querySelector('input[name=mode]:checked').value }) });
+    if (r.ok) { location.replace('/'); return; }
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 429) showErr(`Muitas tentativas. Tente de novo em ${Math.ceil((j.retry_after || 600) / 60)} min.`);
+    else { showErr(j.error || 'Não foi possível concluir.'); if (r.status !== 500) step(1), showErr(j.error || ''); }
+    if (r.status === 409) location.replace('/login');
+  } catch (x) { showErr('Sem resposta do servidor.'); }
+  $('w-go').disabled = false;
+};
+
+(async () => {
+  let setup = false;
+  try {
+    const inf = await (await fetch('api/setup-info')).json();
+    setup = inf.setup === true;
+    if (setup && inf.hdd_ok === false) {          // sem MOUNT_POINT no .env o modo HDD não tem proteção: não oferecer
+      const r = document.querySelector('input[name=mode][value=hdd]');
+      r.disabled = true; r.checked = false;
+      r.parentElement.style.opacity = '.55';
+      r.parentElement.querySelector('span').textContent = 'Indisponível: defina MOUNT_POINT no .env (ponto de montagem do disco) e recarregue.';
+      document.querySelector('input[name=mode][value=flash]').checked = true;
+    }
+  } catch (x) {}
+  if (setup) { wiz.hidden = false; $('w-code').focus(); document.title = 'Primeiro acesso · Câmera NVR'; }
+  else { f.hidden = false; f.user.focus(); }
+})();
+</script>
+</body>
+</html>

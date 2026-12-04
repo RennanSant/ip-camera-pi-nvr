@@ -1,0 +1,9 @@
+[Unit]
+Description=camera-nvr: observa pedidos de montar/desmontar o HDD
+
+[Path]
+PathExists=@APP@/control/request
+Unit=camera-nvr-hd.service
+
+[Install]
+WantedBy=multi-user.target

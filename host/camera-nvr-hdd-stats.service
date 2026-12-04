@@ -1,0 +1,7 @@
+[Unit]
+Description=camera-nvr: coleta temperatura, saude e espaco do HDD
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/camera-nvr-hdd-stats
+NoNewPrivileges=yes

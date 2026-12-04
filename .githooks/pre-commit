@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Varre o que está no stage: caminhos proibidos + conteúdo (segredos, IPs, e-mails, denylist).
+. "$(dirname "$0")/guardrail.sh"
+gr_build_denylist
+bad=0
+while IFS= read -r -d '' p; do
+  if gr_path_blocked "$p"; then
+    echo "  $p  [caminho/tipo de arquivo proibido]" >&2; bad=1; continue
+  fi
+  git show ":$p" > "$GR_TMP/blob" 2>/dev/null || continue
+  gr_scan_file "$p" "$GR_TMP/blob" || bad=1
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+[ "$bad" = 0 ] || { gr_fail_banner; exit 1; }
+exit 0

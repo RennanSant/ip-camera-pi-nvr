@@ -1,0 +1,137 @@
+# camera-nvr
+
+Grava uma câmera IP (RTSP, H.265) **sem recodificar** (`ffmpeg -c copy`) num disco, pendrive, cartão ou pasta do
+seu servidor (feito para um Raspberry Pi 3B+), mantém as últimas 72 h e serve uma página web local com:
+ao vivo (H.265 direto ou H.264 sob demanda), movimento da câmera (PTZ/ONVIF), linha do tempo das gravações,
+informações do armazenamento e login. Tudo em containers, sem banco de dados (só arquivos JSON).
+
+```
+Câmera --RTSP--> [recorder]   --mp4 de 10 min--> REC_DIR (HDD, pendrive, cartão ou pasta)
+                 [cleaner]    faststart nos trechos fechados; apaga > 72 h / > 60 GB
+                 [camera]     ao vivo + PTZ, SOB DEMANDA (ocioso ~0% de CPU)
+                 [web+nginx]  http://<ip>:8099  --/api--> [controller]
+                 (só modo HDD, host) camera-nvr-hd.path -> hd-ctl.sh   montar/desmontar com segurança
+```
+
+## Instalação
+
+Requisitos: Docker + Compose; para o modo HDD também `smartmontools` e systemd (Linux).
+
+1. Copie `.env.example` para `.env` (`chmod 600 .env`) e preencha:
+   - `RTSP_URL` (usuário/senha da câmera; evite `& ? #` na senha);
+   - **onde gravar**: `MEDIA_ROOT`, `MOUNT_POINT` e `REC_DIR` (veja a próxima seção; há exemplos no arquivo);
+   - `PUID`/`PGID` (saída de `id`): precisam poder escrever em `REC_DIR`, `./auth` e `./control`.
+2. Suba: `docker compose up -d --build`
+3. **Só no modo HDD** (para SMART e montar/desmontar): `sudo ./host/install-host.sh` (lê o `.env`; rode de novo se mudar
+   `MOUNT_POINT`/`REC_DIR`/`HDD_UUID`/`DEPENDENTS`).
+4. Abra `http://<ip-do-servidor>:8099`: é o **primeiro acesso** (veja abaixo).
+
+Para enviar o código de um PC para o servidor: copie `.deploy.env.example` para `.deploy.env`, ajuste `PI_HOST` e
+rode `./deploy.sh` (envia o código, atualiza a parte do host e reconstrói os containers; o `.env` nunca é enviado).
+
+## Onde gravar (adaptável)
+
+Tudo vem de 3 variáveis do `.env`; nada de caminho fixo no código:
+
+| Variável | Significado |
+|---|---|
+| `MEDIA_ROOT` | pasta do host que **contém** o local de gravação; é montada nos containers no mesmo caminho |
+| `MOUNT_POINT` | ponto de montagem do disco/pendrive. **Vazio** = pasta comum (sem checagem de montagem) |
+| `REC_DIR` | pasta dos vídeos (dentro de `MEDIA_ROOT`) |
+
+- **HDD/SSD ou pendrive montado**: `MEDIA_ROOT` é a pasta *pai* do ponto de montagem (ex.: `/mnt`). Ela é montada com
+  propagação `rslave`, para o container enxergar o disco sendo desmontado e remontado.
+- **Pasta no cartão SD do Pi**: `MOUNT_POINT=` vazio; crie a pasta antes e deixe-a gravável pelo `PUID`.
+
+No primeiro acesso você escolhe o **modo de armazenamento**, que muda o que a página mostra:
+
+| Modo | A página mostra | Extras |
+|---|---|---|
+| **HDD ou SSD externo** | temperatura e saúde (SMART via `smartctl -d sat`), horas ligado, espaço | botões montar/desmontar com segurança |
+| **Cartão SD, pendrive ou flash** | tipo e modelo da mídia (lido do `/sys`), espaço, **estimativa** de escrita em GB/dia e de regravações completas por ano | aviso de desgaste; eMMC 5.0+ mostra a vida útil consumida se o aparelho informar |
+| **Pasta comum** | só espaço usado e livre | |
+
+Cartão SD comum **não expõe saúde nem temperatura** (não existe SMART nele), então no modo flash o app não inventa
+"saúde": mostra a estimativa de escrita. Ela soma o dobro dos vídeos do último dia, porque o `cleaner` regrava cada
+trecho fechado uma vez (faststart). Gravar 24 h em flash desgasta a mídia; prefira cartão "high endurance" ou um disco.
+
+A escolha fica em `control/config.json`. Instalações antigas (sem o arquivo) são tratadas como modo HDD.
+
+## Primeiro acesso, login e conta
+
+- Sem nenhum usuário, o app entra em **modo de configuração**. Para que a primeira pessoa que alcançar a porta não
+  assuma o app, o cadastro exige um **código impresso nos logs**: `docker compose logs controller`
+  (formato `XXXX-XXXX`; muda se o controller reiniciar). O assistente pede o código, o usuário, a senha
+  (mínimo 10 caracteres) e o modo de armazenamento, e já faz o login.
+- Hash **scrypt** em `auth/users.json` (chmod 600). Sessão por cookie aleatório (`HttpOnly`, `SameSite=Strict`,
+  7 dias, só em memória: reiniciar o controller desloga). 5 senhas erradas do mesmo IP em 10 min bloqueiam por 10 min.
+- **Sistema > Conta**: trocar usuário e/ou senha exige a senha atual. Ao salvar, as outras sessões são derrubadas.
+  O app é de usuário único (o formato do arquivo já aceita vários; `./set-password.sh` cria/troca pelo terminal).
+- O nginx protege página, `/rec/`, `/live/` e `/api/*` com `auth_request`; o controller também confere a sessão.
+- Os POSTs exigem o header `X-NVR` e rejeitam `Origin` de outro site (anti-CSRF).
+- **Em HTTP puro a senha trafega sem criptografia.** Use VPN (Tailscale/WireGuard) ou HTTPS na frente
+  (`tailscale serve`, Caddy...). O controller já marca o cookie `Secure` quando recebe `X-Forwarded-Proto: https`.
+  **Não exponha a porta na internet** e conclua o primeiro acesso antes de abrir a rede.
+
+## Proteção contra remoção do disco
+
+- Sem o disco, o ponto de montagem continua existindo como pasta vazia no SD. Sem proteção, a gravação iria para o SD.
+- O `recorder` só roda o ffmpeg se: (1) o `MOUNT_POINT` aparece nas montagens do container (quando configurado),
+  (2) o marcador `REC_DIR/.nvr-ok` existe, (3) um teste de escrita (com timeout) funciona, (4) não está pausado.
+  Falhou -> mata o ffmpeg. Voltou -> reinicia sozinho.
+- O marcador é criado pelo assistente de primeiro acesso, e **só se o local estiver montado**; numa instalação antiga,
+  crie-o à mão: `touch $REC_DIR/.nvr-ok`.
+- Healthcheck do recorder fica `unhealthy` sem disco. Com arquivo aberto o `umount` falha; por isso o botão
+  **Desmontar** primeiro pausa a gravação.
+
+### Botões montar/desmontar (modo HDD)
+
+O container da web **não tem privilégio**. Clicar em *Desmontar* cria `control/paused` e `control/request`; o recorder
+solta o disco; `camera-nvr-hd.path` (systemd, host) roda `camera-nvr-hd-ctl` como root, que espera a pausa, para os
+containers de `DEPENDENTS` (outros projetos que usam o mesmo disco, ex.: `samba`), faz `sync` e desmonta.
+*Montar e retomar* monta, confere o marcador, religa os dependentes e remove `paused`. O serviço só aceita as ações
+fixas `on` e `off`. Sem a página: `./hd.sh off` / `./hd.sh on`.
+
+Montar/desmontar é feito com `systemctl start/stop <unidade>.mount` (gerada do fstab pelo systemd), **nunca** com
+`mount`/`umount` direto: o NTFS usa um daemon FUSE (`ntfs-3g`) que morreria junto com o serviço `oneshot`, deixando
+um ponto morto. O `hd-ctl.sh` limpa pontos mortos (`umount -l`) e reconfere o disco 2 s depois. O disco precisa ter
+uma entrada no `/etc/fstab` com `noauto` ou normal, para o systemd gerar a unidade.
+
+## Ao vivo (sob demanda)
+
+O `ffmpeg` **só roda enquanto alguém assiste** (heartbeat a cada 10 s; sem ele por 25 s é desligado). Ocioso: ~0% de CPU.
+
+| Modo | Fonte | Processamento | CPU medida (Pi 3B+) |
+|---|---|---|---|
+| **H.265 · direto** | stream principal | cópia (`-c copy`) | ~3,5% |
+| **H.264 · compatível** | substream | converte (`libx264 ultrafast`) | ~37% de um núcleo, 68 MB |
+
+HLS fMP4 (segmentos de 2 s) num volume tmpfs em RAM. Atraso ~4-5 s. Um modo por vez para todos. Safari/iOS usa HLS
+nativo; os demais usam `hls.js` (vendorizado em `web/hls.min.js`, v1.5.17). O modo H.265 depende de o aparelho
+decodificar H.265 (no Windows, a extensão HEVC ou uma GPU com suporte).
+
+## Movimento (PTZ)
+
+ONVIF na porta 8899 da câmera (mesmo usuário/senha do RTSP). Segurar a seta move, soltar para
+(`ContinuousMove` renovado a cada 600 ms; sem renovação por 1,2 s o servidor manda `Stop`). Velocidades lenta/média/rápida,
+zoom e posições salvas (criar, ir, apagar com confirmação). Esta câmera interpreta o pan com o sinal invertido; se a
+sua se comportar normalmente, troque os `data-vec` das setas ◀ ▶ em `web/index.html`.
+
+## Gravações: linha do tempo
+
+Seletor de data + linha do tempo do dia (24 h / 6 h / 1 h). Tocar num horário toca o trecho dali; ao terminar passa ao
+próximo. O início de cada trecho vem do nome do arquivo e o fim do `mtime`. O `cleaner` regrava os trechos fechados com
+`-movflags +faststart` (cópia, preservando o `mtime`) para o navegador conseguir pular; o trecho em gravação ainda é
+fragmentado e não permite pular.
+
+## Retenção
+
+`RETENTION_HOURS` (72) manda; `MAX_GB` (60) é teto de segurança. A ~0,85 Mbps (~8,8 GB/dia) 72 h = ~27 GB; no limite de
+1,28 Mbps = ~42 GB.
+
+## Observações
+
+- O vídeo gravado é H.265: o navegador pode não reproduzir. Use "Baixar" + VLC, ou a pasta pela rede.
+- As imagens (`alpine`, `nginx-unprivileged`) ainda não estão fixadas por digest (TODO).
+- Containers: usuário não-root, `cap_drop ALL`, rootfs somente leitura, limites de CPU/memória, redes separadas
+  (o controller fica numa rede interna, sem internet).

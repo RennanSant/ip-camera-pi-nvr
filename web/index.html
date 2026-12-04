@@ -1,0 +1,889 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>Câmera NVR</title>
+<style>
+  :root { --bg:#fff; --fg:#1a1a1a; --mut:#666; --bd:#ddd; --ac:#0b6bcb; --ac-fg:#fff; --ok:#1a7f37; --yel:#b7791f; --bad:#c62828;
+          --warn:#fff3cd; --err:#f8d7da; --info:#e7f1ff; --seg-other:#9aa3ad; --seg-free:#eef0f2; --card:#f7f8fa;
+          --blk:#0b6bcb; --blk-live:#d97706; --track:#e6e9ee; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14161a; --fg:#e6e6e6; --mut:#9aa0a6; --bd:#2c3037; --ac:#6cb2ff; --ac-fg:#0b1a2b; --ok:#56d364; --yel:#e3b341; --bad:#ff7b72;
+            --warn:#3b3315; --err:#42191d; --info:#16293f; --seg-other:#6b7480; --seg-free:#23272e; --card:#1b1e23;
+            --blk:#4c9aff; --blk-live:#f59e0b; --track:#262a31; }
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui,sans-serif;
+         padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  main { max-width:960px; margin:0 auto; padding:0 12px 24px; }
+  h1 { font-size:1.15rem; margin:0; }
+  h3 { font-size:.95rem; margin:14px 0 8px; }
+  h3:first-child { margin-top:0; }
+  .top { display:flex; align-items:center; gap:10px; padding:10px 0; }
+  .top h1 { flex:0 0 auto; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; flex:1; min-width:0; }
+  .chip-s { font-size:.78rem; padding:2px 8px; border-radius:999px; border:1px solid var(--bd); white-space:nowrap; --c:var(--mut); }
+  .chip-s.ok { --c:var(--ok); } .chip-s.warn { --c:var(--yel); } .chip-s.bad { --c:var(--bad); }
+  .chip-s.ok, .chip-s.warn, .chip-s.bad { color:var(--c); border-color:var(--c); }
+  .chip-s i { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--c); margin-right:6px; vertical-align:baseline; animation:pulse 2s ease-in-out infinite; }
+  .chip-s.bad i { animation-duration:1s; }
+  @keyframes pulse { 0%,100% { opacity:1; box-shadow:0 0 6px var(--c); } 50% { opacity:.3; box-shadow:none; } }
+  @media (prefers-reduced-motion: reduce) { .chip-s i { animation:none; } }
+  .tabs { display:flex; gap:6px; position:sticky; top:0; z-index:5; background:var(--bg); padding:6px 0 10px; }
+  .tab { flex:1; }
+  .tab[aria-selected="true"] { background:var(--ac); color:var(--ac-fg); border-color:var(--ac); }
+  .panel { border:1px solid var(--bd); background:var(--card); border-radius:12px; padding:12px; margin-bottom:12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .between { justify-content:space-between; }
+  .grow { flex:1; }
+  .mut { color:var(--mut); font-size:.88rem; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  .box { padding:10px 12px; border-radius:8px; margin:8px 0; font-size:.92rem; }
+  .warn { background:var(--warn); } .err { background:var(--err); } .info { background:var(--info); }
+  button, a.btn, select { font:inherit; color:var(--ac); background:var(--bg); border:1px solid var(--bd); border-radius:10px;
+          min-height:44px; padding:6px 14px; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+  select { color:var(--fg); flex:1; min-width:0; }
+  button.primary { background:var(--ac); color:var(--ac-fg); border-color:var(--ac); font-weight:600; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.ghost { min-height:36px; padding:2px 12px; }
+  .seg { display:flex; gap:6px; }
+  .seg button { flex:1; flex-direction:column; line-height:1.2; padding:8px 6px; }
+  .seg button small { font-size:.7rem; opacity:.8; font-weight:400; }
+  .seg button[aria-pressed="true"] { background:var(--ac); color:var(--ac-fg); border-color:var(--ac); }
+  .seg.small button { min-height:36px; padding:2px 10px; flex-direction:row; }
+  .videobox { position:relative; background:#000; border-radius:10px; overflow:hidden; aspect-ratio:16/9; margin:10px 0; }
+  .videobox video { width:100%; height:100%; display:block; background:#000; }
+  .overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center;
+             color:#ddd; padding:12px; font-size:.95rem; pointer-events:none; }
+  .overlay[hidden] { display:none; }
+  /* movimento */
+  .ptz-wrap { display:flex; gap:20px; justify-content:center; align-items:center; flex-wrap:wrap; margin:6px 0 12px; }
+  .pad { display:grid; grid-template-columns:repeat(3,68px); grid-template-rows:repeat(3,68px); gap:8px; }
+  .pad button, .zoomcol button { min-height:0; width:100%; height:100%; font-size:1.5rem; padding:0; border-radius:14px;
+          touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+  .pad button.on, .zoomcol button.on { background:var(--ac); color:var(--ac-fg); }
+  .pad .stopbtn { color:var(--bad); font-size:1.1rem; }
+  .zoomcol { display:grid; grid-template-rows:repeat(2,68px); grid-template-columns:68px; gap:8px; }
+  .presets { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+  .pchip { display:inline-flex; gap:8px; align-items:center; }
+  .pchip .go { border-radius:999px; padding:4px 18px; }
+  .pchip .go:disabled { opacity:.6; cursor:default; }
+  .pchip .x { color:var(--bad); border-color:var(--bad); border-radius:999px; width:44px; padding:0; }
+  .head-row { display:flex; align-items:center; justify-content:space-between; margin:14px 0 8px; }
+  .head-row h3 { margin:0; }
+  #btn-editpos[aria-pressed="true"] { background:var(--ac); color:var(--ac-fg); border-color:var(--ac); }
+  .modal { position:fixed; inset:0; background:#000a; display:flex; align-items:center; justify-content:center; z-index:30; padding:16px; }
+  .modal[hidden] { display:none; }
+  .modal .dlg { background:var(--card); border:1px solid var(--bd); border-radius:14px; padding:18px; max-width:360px; width:100%; }
+  .modal .dlg h3 { margin:0 0 8px; font-size:1.05rem; }
+  .modal .dlg p { margin:0 0 16px; }
+  .modal .btns { display:flex; gap:10px; }
+  .modal .btns button { flex:1; }
+  .modal .btns .danger { background:var(--bad); color:#fff; border-color:var(--bad); font-weight:600; }
+  /* timeline */
+  .tl-scroll { overflow-x:auto; overflow-y:hidden; border-radius:8px; -webkit-overflow-scrolling:touch; }
+  .tl { position:relative; height:84px; background:var(--track); border-radius:8px; cursor:crosshair; touch-action:pan-x; }
+  .tl .blk { position:absolute; top:10px; height:38px; background:var(--blk); border-radius:3px; min-width:2px; opacity:.92; }
+  .tl .blk.live { background:var(--blk-live); }
+  .tl .tick { position:absolute; top:0; bottom:0; border-left:1px solid var(--bd); pointer-events:none; }
+  .tl .tick span { position:absolute; bottom:6px; left:0; transform:translateX(-50%); font-size:.7rem; color:var(--mut); white-space:nowrap; padding-left:1px; }
+  .tl .tick:first-child span { transform:none; }
+  .tl .tick:last-child span { transform:translateX(-100%); }
+  .tl .nowline { position:absolute; top:0; bottom:22px; width:0; border-left:2px dashed var(--blk-live); pointer-events:none; }
+  .tl .cursor { position:absolute; top:0; bottom:0; width:0; border-left:2px solid var(--bad); pointer-events:none; display:none; }
+  .tl .cursor::before { content:""; position:absolute; top:-1px; left:-6px; border:5px solid transparent; border-top:7px solid var(--bad); }
+  #tl-tip { position:absolute; top:-26px; transform:translateX(-50%); background:#000c; color:#fff; font-size:.72rem; padding:1px 6px; border-radius:4px; display:none; pointer-events:none; }
+  ul.files { list-style:none; margin:8px 0 0; padding:0; }
+  ul.files li { display:flex; gap:10px; align-items:center; padding:8px 0; border-bottom:1px solid var(--bd); flex-wrap:wrap; }
+  details summary { cursor:pointer; min-height:32px; }
+  /* conta */
+  label.fl { display:block; font-size:.88rem; color:var(--mut); margin:10px 0 4px; }
+  #acc-form input { width:100%; box-sizing:border-box; font:inherit; color:var(--fg); background:var(--bg);
+                    border:1px solid var(--bd); border-radius:10px; padding:10px 12px; min-height:44px; }
+  /* HDD */
+  .bar { display:flex; height:16px; border-radius:8px; overflow:hidden; background:var(--seg-free); border:1px solid var(--bd); margin:8px 0 6px; }
+  .bar i { display:block; height:100%; }
+  .legend { display:flex; gap:6px 14px; flex-wrap:wrap; font-size:.88rem; color:var(--mut); }
+  .legend b { color:var(--fg); }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; vertical-align:middle; border:1px solid var(--bd); }
+  #toast { position:fixed; left:50%; bottom:calc(16px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#000d; color:#fff;
+           padding:8px 14px; border-radius:10px; font-size:.9rem; max-width:90vw; z-index:20; display:none; }
+  /* ===== Desktop / widescreen (>= 1000px): aproveita as laterais. Celular (< 1000px) não é afetado. ===== */
+  @media (min-width:1000px) {
+    main { max-width:1560px; padding:0 24px 24px; }
+    /* Ao vivo: vídeo à esquerda, controles da câmera à direita (visíveis sem rolar) */
+    #tab-live:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:12px; align-items:stretch; }
+    #tab-live > .panel, #tab-rec > .panel { margin-bottom:0; }
+    #zoom-seg button { white-space:nowrap; flex:0 0 auto; }
+    #acc-form { max-width:460px; }
+    /* Gravações: vídeo à esquerda; data, informações e anterior/próximo à direita; linha do tempo embaixo, em largura total */
+    #tab-rec:not([hidden]) { display:flex; flex-direction:column; gap:12px; }
+    /* coluna da direita: uma pilha só, tudo na largura total, em ordem: data > mais recente > info > anterior/próximo > baixar */
+    #rec-player { display:grid; grid-template-columns:minmax(0,1fr) 320px; grid-template-rows:repeat(5,auto) 1fr; column-gap:16px; row-gap:10px; align-content:start; }
+    #rec-player > .videobox { grid-column:1; grid-row:1 / span 6; margin:0; align-self:start; max-height:max(320px, calc(100vh - 400px)); }   /* deixa a linha do tempo visível sem rolar */
+    #rec-player > .row:first-of-type, #rec-player > .row.between { display:contents; }
+    #rec-player #daysel { grid-column:2; grid-row:1; width:100%; flex:none; }
+    #rec-player #btn-latest { grid-column:2; grid-row:2; width:100%; }
+    #rec-player #rv-info { grid-column:2; grid-row:3; align-self:center; min-height:20px; }
+    #rec-player > .row:last-of-type { grid-column:2; grid-row:4; margin-top:0 !important; flex-wrap:nowrap; }
+    #rec-player #rv-dl { grid-column:2; grid-row:5; width:100%; }
+    #rec-player #rv-dl[hidden] { display:none; }
+  }
+  @media (max-width:420px) { .pad { grid-template-columns:repeat(3,62px); grid-template-rows:repeat(3,62px); } .zoomcol { grid-template-rows:repeat(2,62px); grid-template-columns:62px; } }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <h1>Câmera NVR</h1>
+    <div class="chips"><span class="chip-s" id="chip-rec">…</span><span class="chip-s" id="chip-disk">…</span></div>
+    <button id="btn-logout" class="ghost">Sair</button>
+  </header>
+
+  <nav class="tabs" id="tabs" role="tablist">
+    <button class="tab" data-tab="live" role="tab">Ao vivo</button>
+    <button class="tab" data-tab="rec" role="tab">Gravações</button>
+    <button class="tab" data-tab="sys" role="tab">Sistema</button>
+  </nav>
+
+  <!-- ============ AO VIVO ============ -->
+  <section id="tab-live">
+    <div class="panel">
+      <div class="seg" id="mode-seg">
+        <button data-mode="h265" aria-pressed="true">H.265 · direto<small>leve · 2304×1296</small></button>
+        <button data-mode="h264" aria-pressed="false">H.264 · compatível<small>usa CPU · 800×448</small></button>
+      </div>
+      <div class="videobox">
+        <video id="live" controls muted playsinline></video>
+        <div id="live-overlay" class="overlay">Toque em “Iniciar” para ver ao vivo</div>
+      </div>
+      <div class="row"><button id="btn-live" class="primary grow">Iniciar</button></div>
+      <div id="live-msg"></div>
+    </div>
+
+    <div class="panel">
+      <h3>Movimento</h3>
+      <div class="ptz-wrap">
+        <div class="pad">
+          <span></span><button data-vec="0,1,0" aria-label="Para cima">▲</button><span></span>
+          <!-- esta câmera interpreta o pan com o sinal invertido: ◀ envia +1 e ▶ envia -1 -->
+          <button data-vec="1,0,0" aria-label="Para a esquerda">◀</button>
+          <button id="btn-stop" class="stopbtn" aria-label="Parar">■</button>
+          <button data-vec="-1,0,0" aria-label="Para a direita">▶</button>
+          <span></span><button data-vec="0,-1,0" aria-label="Para baixo">▼</button><span></span>
+        </div>
+        <div class="zoomcol">
+          <button data-vec="0,0,1" aria-label="Aproximar">＋</button>
+          <button data-vec="0,0,-1" aria-label="Afastar">－</button>
+        </div>
+      </div>
+      <div class="seg small" id="speed-seg">
+        <button data-speed="1" aria-pressed="false">Lento</button>
+        <button data-speed="2" aria-pressed="true">Médio</button>
+        <button data-speed="3" aria-pressed="false">Rápido</button>
+      </div>
+      <div class="head-row"><h3>Posições salvas</h3><button id="btn-editpos" class="ghost" aria-pressed="false">Editar</button></div>
+      <div id="presets" class="presets"></div>
+      <button id="btn-savepos">＋ Salvar posição atual</button>
+      <div id="ptz-msg"></div>
+    </div>
+  </section>
+
+  <!-- ============ GRAVAÇÕES ============ -->
+  <section id="tab-rec" hidden>
+    <div id="rec-warn"></div>
+    <div class="panel" id="rec-player">
+      <div class="row">
+        <select id="daysel" aria-label="Data"></select>
+        <button id="btn-latest">Mais recente</button>
+      </div>
+      <div class="videobox">
+        <video id="rv" controls playsinline></video>
+        <div id="rv-overlay" class="overlay">Toque na linha do tempo para escolher o horário</div>
+      </div>
+      <div class="row between">
+        <div id="rv-info" class="mut grow"></div>
+        <a id="rv-dl" class="btn" hidden>Baixar</a>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="btn-prev" class="grow">« Anterior</button>
+        <button id="btn-next" class="grow">Próximo »</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="row between" style="margin-bottom:8px">
+        <h3 style="margin:0">Linha do tempo</h3>
+        <div class="seg small" id="zoom-seg">
+          <button data-zoom="1" aria-pressed="true">24 h</button>
+          <button data-zoom="4" aria-pressed="false">6 h</button>
+          <button data-zoom="24" aria-pressed="false">1 h</button>
+        </div>
+      </div>
+      <div id="tl-scroll" class="tl-scroll"><div id="tl" class="tl"></div></div>
+      <div class="mut" style="margin-top:6px" id="tl-legend">Barras azuis = trechos gravados; vazios = sem gravação. Toque para escolher o horário.</div>
+    </div>
+
+    <details class="panel"><summary>Arquivos do dia</summary><ul class="files" id="filelist"></ul></details>
+  </section>
+
+  <!-- ============ SISTEMA ============ -->
+  <section id="tab-sys" hidden>
+    <div class="panel">
+      <div class="row">
+        <div><span id="s-disk-label">Armazenamento</span>: <span id="s-disk" class="badge">…</span></div>
+        <div>Gravação: <span id="s-rec" class="badge">…</span></div>
+      </div>
+      <div id="s-msg"></div>
+
+      <div id="hdd-block" hidden>
+        <div class="row" style="margin-top:10px">
+          <div>Temperatura: <b id="h-temp">…</b></div>
+          <div>Saúde: <b id="h-health">…</b></div>
+        </div>
+        <div class="mut" id="h-detail"></div>
+      </div>
+
+      <div id="flash-block" hidden>
+        <div class="row" style="margin-top:10px">
+          <div>Dispositivo: <b id="f-dev">…</b></div>
+        </div>
+        <div class="mut" id="f-detail"></div>
+        <div id="f-warn"></div>
+      </div>
+
+      <div class="bar" id="bar"></div>
+      <div class="legend" id="legend"></div>
+
+      <div id="mount-block" hidden>
+        <div class="row" style="margin-top:12px">
+          <button id="btn-off" class="grow">Desmontar HDD com segurança</button>
+          <button id="btn-on" class="grow">Montar HDD e retomar gravação</button>
+        </div>
+        <p class="mut" style="margin:8px 0 0">Desmontar também para os serviços listados em DEPENDENTS (.env), como o Samba, por alguns instantes.</p>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Conta</h3>
+      <p class="mut" style="margin:0 0 4px">Você está logado como <b id="acc-user">…</b>. Deixe em branco o que não quiser mudar.</p>
+      <form id="acc-form" autocomplete="off">
+        <label class="fl" for="acc-newuser">Novo usuário</label>
+        <input id="acc-newuser" type="text" autocomplete="username" autocapitalize="none" spellcheck="false">
+        <label class="fl" for="acc-newpw">Nova senha (mínimo 10 caracteres)</label>
+        <input id="acc-newpw" type="password" autocomplete="new-password">
+        <label class="fl" for="acc-newpw2">Repita a nova senha</label>
+        <input id="acc-newpw2" type="password" autocomplete="new-password">
+        <label class="fl" for="acc-cur">Senha atual (obrigatória para salvar)</label>
+        <input id="acc-cur" type="password" autocomplete="current-password">
+        <div class="row" style="margin-top:12px"><button id="acc-save" class="primary grow" type="submit">Salvar alterações</button></div>
+        <div id="acc-msg"></div>
+      </form>
+      <p class="mut" style="margin:8px 0 0">Ao salvar, os outros aparelhos conectados precisam entrar de novo.</p>
+    </div>
+  </section>
+</main>
+<div id="toast" role="status"></div>
+<script src="hls.min.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const store = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+                set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+const HDR = { 'Content-Type': 'application/json', 'X-NVR': '1' };
+const fmtMB = (b) => (b / 1048576).toFixed(0) + ' MB';
+const fmtGB = (b) => b >= 1e12 ? (b / 1e12).toFixed(2) + ' TB' : (b / 1073741824).toFixed(b < 1e10 ? 1 : 0) + ' GB';
+const pad2 = (n) => String(n).padStart(2, '0');
+
+function toast(msg, ms = 3200) {
+  const t = $('toast'); t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.style.display = 'none'), ms);
+}
+// fetch que leva ao login se a sessão expirou
+async function api(url, opts) {
+  const r = await fetch(url, Object.assign({ cache: 'no-store' }, opts));
+  if (r.status === 401) { location.replace('/login'); throw new Error('401'); }
+  return r;
+}
+const post = (url, body) => api(url, { method: 'POST', headers: HDR, body: JSON.stringify(body) });
+
+const hevcMSE = () => window.MediaSource && MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L120.90"');
+const hevcFile = () => !!document.createElement('video').canPlayType('video/mp4; codecs="hvc1.1.6.L120.90"');
+
+let last = null;   // último /api/status
+
+/* =============================== ABAS =============================== */
+const TABS = ['live', 'rec', 'sys'];
+function showTab(name) {
+  if (!TABS.includes(name)) name = 'live';
+  TABS.forEach((t) => { $('tab-' + t).hidden = t !== name; });
+  document.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === name));
+  store.set('tab', name);
+  if (name !== 'live') { stopLive(); endHold(); }
+  if (name !== 'rec') $('rv').pause();     // saiu de Gravações: pausa o vídeo (mantém o ponto onde parou)
+  if (name === 'live') loadPresets();
+  if (name === 'rec') refreshRec();
+  if (name === 'sys') loadAccount();
+}
+document.querySelectorAll('.tab').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
+$('btn-logout').onclick = async () => {
+  try { await fetch('api/logout', { method: 'POST', headers: HDR, body: '{}' }); } catch (e) {}
+  location.replace('/login');
+};
+
+/* ======================= STATUS / SISTEMA / HDD ======================= */
+const REC = { recording:'Gravando', paused:'Pausada', waiting_disk:'Aguardando o armazenamento', starting:'Iniciando',
+              camera_error:'Câmera inacessível', offline:'Gravador offline' };
+const HEALTH = { ok:['OK','ok'], warning:['Atenção','bad'], failing:['FALHA','bad'], unknown:['Desconhecida',''] };
+const MODE_LABEL = { hdd:'HDD', flash:'Mídia', folder:'Pasta' };     // rótulos curtos (chip e título)
+
+// barra única: vídeos / outros / livre (igual para os três modos)
+function renderSpace(s, unavailableMsg) {
+  const bar = $('bar'), lg = $('legend');
+  if (!s || !s.mounted) { bar.innerHTML = ''; lg.innerHTML = `<span>${unavailableMsg}</span>`; return; }
+  const other = Math.max(0, s.used - s.videos), pct = (v) => Math.max(0, v / s.total * 100);
+  bar.title = `${fmtGB(s.used)} usados de ${fmtGB(s.total)}`;
+  bar.innerHTML = `<i style="width:${Math.max(pct(s.videos), s.videos ? 0.6 : 0)}%;background:var(--ac)"></i>` +
+                  `<i style="width:${pct(other)}%;background:var(--seg-other)"></i>`;
+  lg.innerHTML =
+    `<span><span class="dot" style="background:var(--ac)"></span>Vídeos <b>${fmtGB(s.videos)}</b> (${s.video_files} arq.)</span>` +
+    `<span><span class="dot" style="background:var(--seg-other)"></span>Outros <b>${fmtGB(other)}</b></span>` +
+    `<span><span class="dot" style="background:var(--seg-free)"></span>Livre <b>${fmtGB(s.free)}</b></span>` +
+    `<span>Total <b>${fmtGB(s.total)}</b></span>`;
+}
+
+function renderHdd(h) {
+  const t = $('h-temp'), he = $('h-health'), d = $('h-detail');
+  if (!h || !h.present) { t.textContent = '—'; he.textContent = h && h.stale ? 'sem dados' : 'HDD não detectado';
+    he.className = ''; d.textContent = ''; $('bar').innerHTML = ''; $('legend').innerHTML = ''; return; }
+  t.textContent = h.temp_c != null ? h.temp_c + ' °C' : 'n/d';
+  t.className = h.temp_c >= 55 ? 'bad' : '';
+  const [txt, cls] = HEALTH[h.health] || HEALTH.unknown;
+  he.textContent = txt; he.className = cls;
+  d.textContent = [h.health_detail, h.power_on_hours != null ? h.power_on_hours + ' h ligado' : '', h.stale ? 'dados desatualizados' : '']
+    .filter(Boolean).join(' · ');
+  renderSpace(h.space, 'Espaço indisponível com o HDD desmontado.');
+}
+
+// Cartão/pendrive: não existe "saúde" lida do aparelho (cartão SD comum não expõe SMART);
+// mostramos o que é verdade: o dispositivo, o espaço e uma ESTIMATIVA de desgaste pela escrita.
+function renderFlash(st) {
+  const dev = (st && st.device) || null;
+  $('f-dev').textContent = dev && (dev.bus || dev.model)
+    ? [dev.bus, dev.model, dev.size ? fmtGB(dev.size) : ''].filter(Boolean).join(' · ') : 'dispositivo não identificado';
+  const lines = [];
+  if (dev && dev.life_used) lines.push(`Vida útil consumida (eMMC): ${dev.life_used[0] === dev.life_used[1] ? dev.life_used[0] : dev.life_used[0] + '–' + dev.life_used[1]}%`);
+  if (st && st.write_bytes_day != null) {
+    const gb = (st.write_bytes_day / 1e9).toFixed(1);
+    lines.push(`Escrita estimada: ~${gb} GB/dia` + (st.cycles_year != null ? ` (≈ ${st.cycles_year} regravações completas da mídia por ano)` : ''));
+  }
+  $('f-detail').textContent = lines.join(' · ');
+  $('f-warn').innerHTML = '<div class="box warn">Memória flash tem um número limitado de escritas, e gravar 24 h a desgasta. Não há leitura de saúde para esta mídia: o valor acima é uma estimativa. Cartões comuns costumam suportar de centenas a alguns milhares de regravações completas. Prefira um cartão “high endurance” ou um disco externo.</div>';
+  renderSpace(st && st.space, 'Espaço indisponível.');
+}
+
+function renderStatus(s) {
+  const disk = $('s-disk'), rec = $('s-rec'), msg = $('s-msg'), cr = $('chip-rec'), cd = $('chip-disk');
+  if (!s) { disk.textContent = rec.textContent = '?'; cr.textContent = cd.textContent = '?';
+    msg.innerHTML = '<div class="box err">Sem resposta do controller.</div>';
+    $('btn-on').disabled = $('btn-off').disabled = true; return; }
+  const mode = s.mode || 'hdd', lbl = MODE_LABEL[mode] || 'Disco';
+  $('hdd-block').hidden = mode !== 'hdd'; $('flash-block').hidden = mode !== 'flash'; $('mount-block').hidden = mode !== 'hdd';
+  $('s-disk-label').textContent = lbl;
+  disk.textContent = mode === 'hdd' ? (s.disk ? 'montado' : 'ausente / desmontado') : (s.disk ? 'disponível' : 'indisponível');
+  disk.className = s.disk ? 'ok' : '';
+  rec.textContent = REC[s.recorder] || s.recorder; rec.className = s.recorder === 'recording' ? 'ok' : '';
+  // cabeçalho: verde = funcionando, amarelo = atenção, vermelho = problema
+  const recLvl = s.recorder === 'recording' ? 'ok' : ['paused', 'starting', 'waiting_disk'].includes(s.recorder) ? 'warn' : 'bad';
+  cr.innerHTML = '<i></i>'; cr.append(REC[s.recorder] || s.recorder); cr.className = 'chip-s ' + recLvl;
+  cr.title = REC[s.recorder] || s.recorder;
+  let dLvl = 'ok', dTip = lbl + ': disponível';
+  if (s.config_error) { dLvl = 'bad'; dTip = s.config_error; }
+  else if (!s.disk) {
+    if (s.paused) { dLvl = 'warn'; dTip = lbl + ': desmontado de propósito (gravação pausada)'; }
+    else { dLvl = 'bad'; dTip = lbl + ': ausente ou sem o marcador de gravação'; }
+  } else if (mode === 'hdd' && s.hdd) {
+    const hh = s.hdd.health;
+    if (hh === 'failing') { dLvl = 'bad'; dTip = 'HDD: SMART reporta falha'; }
+    else if (hh === 'warning') { dLvl = 'warn'; dTip = 'HDD: setores ruins detectados'; }
+    else if (s.hdd.stale) { dLvl = 'warn'; dTip = 'HDD: dados do SMART desatualizados'; }
+    else dTip = 'HDD: montado e saudável';
+  }
+  cd.innerHTML = '<i></i>'; cd.append(lbl); cd.className = 'chip-s ' + dLvl; cd.title = dTip;
+  if (mode === 'hdd') renderHdd(s.hdd);
+  else if (mode === 'flash') renderFlash(s.storage);
+  else renderSpace(s.storage && s.storage.space, 'Espaço indisponível.');
+
+  const h = s.host || {}, busy = s.pending || h.state === 'busy';
+  let html = '';
+  if (s.config_error) html = `<div class="box err">${s.config_error}</div>`;
+  else if (mode === 'hdd') {
+    if (busy) html = `<div class="box info">${h.state === 'busy' ? h.message : 'Pedido enviado, aguardando o Pi…'}</div>`;
+    else if (h.state === 'error') html = `<div class="box err">${h.message}</div>`;
+    else if (h.state === 'unmounted' && !s.disk) html = `<div class="box info">${h.message}</div>`;
+  }
+  msg.innerHTML = html;
+  $('btn-off').disabled = busy || (!s.disk && s.paused);
+  $('btn-on').disabled = busy || (s.disk && !s.paused);
+}
+async function hdAction(action) {
+  const r = await post('api/hd', { action });
+  if (!r.ok) toast('Pedido recusado (' + r.status + ')');
+  tick();
+}
+$('btn-off').onclick = () => { if (confirm('Pausar a gravação, parar os serviços que usam o disco (DEPENDENTS) e desmontar o HDD?')) hdAction('off'); };
+$('btn-on').onclick = () => hdAction('on');
+
+/* =============================== CONTA =============================== */
+const accMsg = (t, cls = 'err') => { $('acc-msg').innerHTML = t ? `<div class="box ${cls}">${t}</div>` : ''; };
+async function loadAccount() {
+  try {
+    const j = await (await api('api/account')).json();
+    if (j.user) { $('acc-user').textContent = j.user; $('acc-newuser').placeholder = j.user; }
+  } catch (e) { /* 401 já redireciona */ }
+}
+$('acc-form').onsubmit = async (e) => {
+  e.preventDefault(); accMsg('');
+  const nu = $('acc-newuser').value.trim(), np = $('acc-newpw').value, np2 = $('acc-newpw2').value, cur = $('acc-cur').value;
+  if (!nu && !np) return accMsg('Informe um novo usuário e/ou uma nova senha.');
+  if (np && np.length < 10) return accMsg('A nova senha precisa ter pelo menos 10 caracteres.');
+  if (np !== np2) return accMsg('As senhas novas não conferem.');
+  if (!cur) return accMsg('Digite a senha atual para confirmar.');
+  $('acc-save').disabled = true;
+  try {
+    const r = await post('api/account', { current_password: cur, new_user: nu || undefined, new_password: np || undefined });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) {
+      ['acc-newuser', 'acc-newpw', 'acc-newpw2', 'acc-cur'].forEach((id) => ($(id).value = ''));
+      $('acc-user').textContent = j.user; $('acc-newuser').placeholder = j.user;
+      toast('Conta atualizada. Os outros aparelhos precisam entrar de novo.', 5000);
+    } else if (r.status === 429) accMsg(`Muitas tentativas. Tente de novo em ${Math.ceil((j.retry_after || 600) / 60)} min.`);
+    else accMsg(j.error || 'Não foi possível salvar (' + r.status + ').');
+  } catch (x) { accMsg('Sem resposta do servidor.'); }
+  $('acc-save').disabled = false; $('acc-cur').value = '';
+};
+
+/* =============================== AO VIVO =============================== */
+let liveMode = store.get('mode') === 'h264' ? 'h264' : 'h265';
+let hls = null, liveOn = false, hb = null;
+
+function liveOverlay(txt) { const o = $('live-overlay'); o.textContent = txt || ''; o.hidden = !txt; }
+function liveMsg(html, cls = 'warn') { $('live-msg').innerHTML = html ? `<div class="box ${cls}">${html}</div>` : ''; }
+function paintMode() {
+  document.querySelectorAll('#mode-seg button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === liveMode));
+}
+document.querySelectorAll('#mode-seg button').forEach((b) => (b.onclick = () => {
+  if (b.dataset.mode === liveMode) return;
+  const was = liveOn; if (was) stopLive();
+  liveMode = b.dataset.mode; store.set('mode', liveMode); paintMode();
+  if (was) startLive();
+}));
+
+let liveGen = 0, recoverN = 0, wd = null, lastT = -1, lastTAt = 0, okSince = 0;
+const RECOVER_MAX = 4;
+
+// Solta só o player (hls.js / <video>); o heartbeat continua. Limpar os handlers ANTES de soltar o src:
+// o load() dispara "error" e matava a sessão seguinte.
+function detachPlayer() {
+  if (hls) { hls.destroy(); hls = null; }
+  const v = $('live');
+  v.onerror = null; v.onplaying = null;
+  v.pause(); v.removeAttribute('src'); v.load();
+}
+function teardownPlayer() {
+  liveGen++; clearInterval(hb); hb = null; clearInterval(wd); wd = null;
+  detachPlayer();
+}
+function stopLive(silent) {
+  if (!liveOn) return;
+  liveOn = false; teardownPlayer();
+  $('btn-live').textContent = 'Iniciar'; liveOverlay('Toque em “Iniciar” para ver ao vivo'); if (!silent) liveMsg('');
+  post('api/cam/live', { mode: 'off' }).catch(() => {});
+}
+function liveFail(txt) { stopLive(true); liveMsg(txt); }
+
+// Rede ruim (5G + VPN): em vez de desistir no primeiro erro, recria o player sozinho algumas vezes.
+function recoverLive(why) {
+  if (!liveOn) return;
+  const hint = liveMode === 'h265' ? ' Se persistir, tente a opção H.264 (compatível).' : '';
+  if (++recoverN > RECOVER_MAX) return liveFail('A conexão está instável e o vídeo não carregou (' + why + '). Toque em “Iniciar” para tentar de novo.' + hint);
+  okSince = 0; liveOverlay('Conexão instável, reconectando… (' + recoverN + '/' + RECOVER_MAX + ')');
+  detachPlayer();
+  post('api/cam/live', { mode: liveMode }).catch(() => {});      // garante que o ffmpeg continua ligado
+  const g = liveGen;
+  setTimeout(() => { if (liveOn && g === liveGen) attachPlayer(); }, 1500 * recoverN);
+}
+
+async function startLive() {
+  if (liveOn) return;
+  liveOn = true; recoverN = 0; liveMsg(''); $('btn-live').textContent = 'Parar'; liveOverlay('Iniciando…');
+  const g = ++liveGen;
+  try {
+    let r = null;
+    for (let i = 0; i < 4 && !r; i++) {                           // pedido inicial com tentativas (rede móvel falha à toa)
+      try { r = await post('api/cam/live', { mode: liveMode }); }
+      catch (e) { if (e.message === '401') return; await sleep(1500); if (!liveOn || g !== liveGen) return; }
+    }
+    if (!r) return liveFail('Sem resposta do servidor. Verifique a conexão (VPN) e tente de novo.');
+    if (!r.ok) return liveFail('Não foi possível iniciar o ao vivo (' + r.status + ').');
+    const t0 = Date.now();
+    let fails = 0;
+    for (;;) {
+      if (!liveOn || g !== liveGen) return;
+      let s = null;
+      try { s = await (await api('api/cam/live')).json(); fails = 0; }
+      catch (e) { if (e.message === '401') return; if (++fails > 8) throw e; }   // falhas isoladas de rede são toleradas
+      const el = Date.now() - t0;
+      if (s) {
+        if (s.ready && s.mode === liveMode) break;
+        if (el > 4000 && !s.running) return liveFail('A transmissão não iniciou. A câmera está acessível?');
+      }
+      if (el > 60000) return liveFail('Demorou demais para iniciar. Tente de novo.');
+      liveOverlay((liveMode === 'h264' ? 'Convertendo para H.264… (alguns segundos)' : 'Conectando à câmera…') + (el > 8000 ? ' Conexão lenta, aguarde.' : ''));
+      await sleep(1000);
+    }
+  } catch (e) { if (liveOn) liveFail('Erro ao iniciar o ao vivo.'); return; }
+  if (!liveOn || g !== liveGen) return;
+  attachPlayer();
+  hb = setInterval(() => post('api/cam/live', { mode: liveMode }).catch(() => {}), 10000);
+  // vigia: se o vídeo não avança por 25 s (e a aba está visível), recria o player
+  lastT = -1; lastTAt = Date.now(); okSince = 0;
+  wd = setInterval(() => {
+    const v = $('live'), now = Date.now();
+    if (document.hidden || v.paused && v.readyState >= 3) { lastTAt = now; return; }
+    if (v.currentTime !== lastT) {
+      lastT = v.currentTime; lastTAt = now;
+      if (!okSince) okSince = now; else if (now - okSince > 30000) recoverN = 0;   // estável: zera o contador
+    } else if (now - lastTAt > 25000) { lastTAt = now; recoverLive('travado'); }
+  }, 3000);
+}
+
+function attachPlayer() {
+  const v = $('live'), src = 'live/index.m3u8';
+  const h265hint = liveMode === 'h265' ? ' Tente a opção H.264 (compatível).' : '';
+  lastT = -1; lastTAt = Date.now();
+  v.onplaying = () => { liveOverlay(''); liveMsg(''); };
+  // HLS nativo só no Safari/iOS. Chromium (Edge/Chrome) também responde "sim" ao canPlayType, mas o player nativo dele
+  // rejeita H.265 em fMP4 (código 4); lá o hls.js (via MSE) é o caminho certo.
+  const safari = /safari/i.test(navigator.userAgent) && !/chrome|chromium|crios|edg|android/i.test(navigator.userAgent);
+  const useNative = v.canPlayType('application/vnd.apple.mpegurl') && (safari || !(window.Hls && Hls.isSupported()));
+  if (useNative) {
+    v.src = src;
+    v.onerror = () => recoverLive('código ' + (v.error ? v.error.code : '?'));
+    v.play().catch(() => {});
+  } else if (window.Hls && Hls.isSupported()) {
+    const slow = { Timeout: 15000, MaxRetry: 6, RetryDelay: 1000, MaxRetryTimeout: 8000 };   // tolerante a latência/jitter
+    hls = new Hls({
+      liveSyncDurationCount: recoverN > 0 ? 4 : 2,      // depois de uma queda, mais colchão de buffer
+      maxLiveSyncPlaybackRate: 1.1,
+      manifestLoadingTimeOut: slow.Timeout, manifestLoadingMaxRetry: slow.MaxRetry, manifestLoadingRetryDelay: slow.RetryDelay, manifestLoadingMaxRetryTimeout: slow.MaxRetryTimeout,
+      levelLoadingTimeOut: slow.Timeout, levelLoadingMaxRetry: slow.MaxRetry, levelLoadingRetryDelay: slow.RetryDelay, levelLoadingMaxRetryTimeout: slow.MaxRetryTimeout,
+      fragLoadingTimeOut: 25000, fragLoadingMaxRetry: 8, fragLoadingRetryDelay: slow.RetryDelay, fragLoadingMaxRetryTimeout: slow.MaxRetryTimeout,
+    });
+    let mediaTries = 0;
+    hls.on(Hls.Events.ERROR, (e, d) => {
+      if (d.response && d.response.code === 401) return location.replace('/login');
+      if (!d.fatal) return;
+      if (d.type === Hls.ErrorTypes.MEDIA_ERROR && mediaTries++ < 1) return hls.recoverMediaError();
+      recoverLive(d.details || d.type);
+    });
+    hls.loadSource(src); hls.attachMedia(v); v.play().catch(() => {});
+  } else {
+    liveFail('Este navegador não suporta a reprodução ao vivo (HLS).' + h265hint);
+  }
+}
+$('btn-live').onclick = () => (liveOn ? stopLive() : startLive());
+window.addEventListener('pagehide', () => {
+  if (liveOn) fetch('api/cam/live', { method: 'POST', keepalive: true, headers: HDR, body: '{"mode":"off"}' });
+});
+paintMode();
+
+/* =============================== MOVIMENTO (PTZ) =============================== */
+const SPEEDS = { 1: 0.25, 2: 0.5, 3: 0.85 };
+let speed = [1, 2, 3].includes(Number(store.get('speed'))) ? Number(store.get('speed')) : 2;
+let ptzSeq = 0, holdTimer = null, holdBtn = null;
+const nextSeq = () => (ptzSeq = Math.max(ptzSeq + 1, Date.now()));   // crescente, mesmo entre recarregamentos
+const ptzMsg = (t) => { $('ptz-msg').innerHTML = t ? `<div class="box warn">${t}</div>` : ''; };
+
+async function ptzSend(payload) {
+  payload.seq = nextSeq();
+  const r = await post('api/cam/ptz', payload);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) { ptzMsg(j.error || 'Falha no comando (' + r.status + ')'); throw new Error('ptz'); }
+  ptzMsg(''); return j;
+}
+function startHold(vec, el) {
+  endHold(false); holdBtn = el; el.classList.add('on');
+  const k = SPEEDS[speed];
+  const send = () => ptzSend({ action: 'move', pan: vec[0] * k, tilt: vec[1] * k, zoom: vec[2] * k }).catch(() => {});
+  send(); holdTimer = setInterval(send, 600);       // renova antes da trava de segurança (1,2 s)
+}
+function endHold(sendStop = true) {
+  if (!holdTimer) return;
+  clearInterval(holdTimer); holdTimer = null;
+  if (holdBtn) holdBtn.classList.remove('on'); holdBtn = null;
+  if (sendStop) ptzSend({ action: 'stop' }).catch(() => {});
+}
+document.querySelectorAll('[data-vec]').forEach((b) => {
+  const vec = b.dataset.vec.split(',').map(Number);
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (x) {} startHold(vec, b); });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((ev) => b.addEventListener(ev, () => endHold()));
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+});
+$('btn-stop').onclick = () => { endHold(false); ptzSend({ action: 'stop' }).catch(() => {}); };
+window.addEventListener('blur', () => endHold());
+document.addEventListener('visibilitychange', () => { if (document.hidden) endHold(); });
+
+function paintSpeed() {
+  document.querySelectorAll('#speed-seg button').forEach((b) => b.setAttribute('aria-pressed', Number(b.dataset.speed) === speed));
+}
+document.querySelectorAll('#speed-seg button').forEach((b) => (b.onclick = () => { speed = Number(b.dataset.speed); store.set('speed', speed); paintSpeed(); }));
+paintSpeed();
+
+let editPos = false;
+$('btn-editpos').onclick = () => {
+  editPos = !editPos;
+  $('btn-editpos').setAttribute('aria-pressed', editPos); $('btn-editpos').textContent = editPos ? 'Concluir' : 'Editar';
+  loadPresets();
+};
+// Modal de confirmação (Promise<boolean>); Cancelar é o foco inicial, Esc e clique fora cancelam.
+function askConfirm(title, text, okLabel) {
+  return new Promise((resolve) => {
+    const m = document.createElement('div'); m.className = 'modal'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true');
+    m.innerHTML = '<div class="dlg"><h3></h3><p class="mut"></p><div class="btns"><button class="cancel">Cancelar</button><button class="danger"></button></div></div>';
+    m.querySelector('h3').textContent = title; m.querySelector('p').textContent = text; m.querySelector('.danger').textContent = okLabel;
+    const done = (v) => { document.removeEventListener('keydown', onKey); m.remove(); resolve(v); };
+    const onKey = (e) => { if (e.key === 'Escape') done(false); };
+    document.addEventListener('keydown', onKey);
+    m.onclick = (e) => { if (e.target === m) done(false); };
+    m.querySelector('.cancel').onclick = () => done(false);
+    m.querySelector('.danger').onclick = () => done(true);
+    document.body.append(m); m.querySelector('.cancel').focus();
+  });
+}
+
+async function loadPresets() {
+  const box = $('presets');
+  try {
+    const j = await (await api('api/cam/ptz')).json();
+    if (!j.ok) { ptzMsg('Controle de movimento indisponível: ' + (j.error || 'sem resposta da câmera')); box.innerHTML = ''; return; }
+    ptzMsg('');
+    box.innerHTML = '';
+    if (!j.presets.length) { box.innerHTML = '<span class="mut">Nenhuma posição salva ainda.</span>'; return; }
+    j.presets.forEach((p) => {
+      const c = document.createElement('span'); c.className = 'pchip';
+      const go = document.createElement('button'); go.className = 'go'; go.textContent = p.name;
+      if (editPos) go.disabled = true;     // em modo "Editar" tocar no nome não move a câmera
+      else go.onclick = () => ptzSend({ action: 'goto', token: p.token }).then(() => toast('Indo para “' + p.name + '”')).catch(() => {});
+      c.append(go);
+      if (editPos) {                       // lixeira só aparece em modo "Editar", separada do nome, e pede confirmação
+        const x = document.createElement('button'); x.className = 'x'; x.textContent = '🗑'; x.setAttribute('aria-label', 'Apagar ' + p.name);
+        x.onclick = async () => {
+          if (await askConfirm('Apagar posição?', 'A posição “' + p.name + '” será removida da câmera. Isso não pode ser desfeito.', 'Apagar'))
+            ptzSend({ action: 'delpreset', token: p.token }).then(() => { toast('Posição apagada'); loadPresets(); }).catch(() => {});
+        };
+        c.append(x);
+      }
+      box.append(c);
+    });
+  } catch (e) { /* 401 já redireciona */ }
+}
+$('btn-savepos').onclick = () => {
+  const name = (prompt('Nome para a posição atual da câmera:') || '').trim();
+  if (!name) return;
+  ptzSend({ action: 'setpreset', name }).then(() => { toast('Posição salva'); loadPresets(); }).catch(() => {});
+};
+
+/* =============================== GRAVAÇÕES: TIMELINE =============================== */
+const DAY = 86400000;
+const R = { files: [], off: 0, day: null, zoom: 1, cur: null };
+// Todos os horários ficam "ingênuos" (na hora local do Pi, como nos nomes dos arquivos) e são lidos com getUTC*.
+const fmtT = (ms) => { const d = new Date(ms); return `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`; };
+const dayKey = (ms) => new Date(ms).toISOString().slice(0, 10);
+const dayStart = (k) => Date.parse(k + 'T00:00:00Z');
+const naiveNow = () => Date.now() + R.off * 1000;
+function parseName(n) {
+  const m = n.match(/^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})\.mp4$/);
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : null;
+}
+function dayLabel(k) {
+  const today = dayKey(naiveNow()), yest = dayKey(naiveNow() - DAY);
+  const d = new Date(dayStart(k)).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' });
+  return k === today ? `Hoje · ${d}` : k === yest ? `Ontem · ${d}` : d;
+}
+
+let refreshing = false, lastRefresh = 0;
+async function refreshRec(force) {
+  if (refreshing) return;
+  if (!force && Date.now() - lastRefresh < 4000) return;
+  refreshing = true;
+  try {
+    if (!last) last = await (await api('api/status')).json();
+    const warn = $('rec-warn');
+    if (!last.disk) {
+      warn.innerHTML = '<div class="box err">Armazenamento indisponível: gravações inacessíveis agora.</div>';
+      R.files = []; renderDays(); renderTimeline(); renderFileList(); return;
+    }
+    warn.innerHTML = hevcFile() ? '' :
+      '<div class="box warn">Este navegador provavelmente não reproduz H.265. Use “Baixar” e abra no VLC, ou acesse a pasta de gravações pela rede.</div>';
+    R.off = last.tz_offset_s || 0;
+    const list = await (await api('rec/')).json();
+    R.files = list.filter((f) => f.type === 'file').map((f) => {
+      const s = parseName(f.name); if (s == null) return null;
+      let e = Date.parse(f.mtime) + R.off * 1000; if (!(e > s)) e = s + 1000;
+      return { name: f.name, size: f.size, start: s, end: e };
+    }).filter(Boolean).sort((a, b) => a.start - b.start);
+    lastRefresh = Date.now();
+    renderDays(); renderTimeline(); renderFileList();
+  } catch (e) { /* 401 redireciona */ } finally { refreshing = false; }
+}
+
+function renderDays() {
+  const sel = $('daysel'), cov = new Map();
+  R.files.forEach((f) => {
+    for (let d = dayStart(dayKey(f.start)); d <= f.end; d += DAY) {
+      const ov = Math.min(f.end, d + DAY) - Math.max(f.start, d);
+      if (ov > 0) cov.set(dayKey(d), (cov.get(dayKey(d)) || 0) + ov);
+    }
+  });
+  const days = [...cov.keys()].sort().reverse();
+  if (!days.length) { sel.innerHTML = '<option>Sem gravações</option>'; sel.disabled = true; R.day = null; return; }
+  sel.disabled = false;
+  if (!R.day || !cov.has(R.day)) R.day = days[0];
+  sel.innerHTML = days.map((k) => {
+    const mins = Math.round(cov.get(k) / 60000);
+    return `<option value="${k}"${k === R.day ? ' selected' : ''}>${dayLabel(k)} · ${Math.floor(mins / 60)}h${pad2(mins % 60)} gravadas</option>`;
+  }).join('');
+}
+$('daysel').onchange = (e) => { R.day = e.target.value; renderTimeline(); renderFileList(); $('tl-scroll').scrollLeft = 0; };
+
+function renderTimeline() {
+  const tl = $('tl');
+  if (!R.day) { tl.innerHTML = ''; return; }
+  const ds = dayStart(R.day), de = ds + DAY, pct = (ms) => (ms - ds) / DAY * 100;
+  tl.style.width = (100 * R.zoom) + '%';
+  const step = R.zoom === 1 ? 180 : R.zoom === 4 ? 60 : 10;
+  let html = '';
+  for (let m = 0; m <= 1440; m += step) html += `<div class="tick" style="left:${m / 14.4}%"><span>${pad2(Math.floor(m / 60) % 24 === 0 && m === 1440 ? 24 : Math.floor(m / 60))}:${pad2(m % 60)}</span></div>`;
+  const newest = R.files.length ? R.files[R.files.length - 1] : null;
+  R.files.forEach((f) => {
+    const a = Math.max(f.start, ds), b = Math.min(f.end, de);
+    if (b <= a) return;
+    const live = f === newest && last && last.recorder === 'recording' && naiveNow() - f.end < 180000;
+    html += `<div class="blk${live ? ' live' : ''}" style="left:${pct(a)}%;width:${Math.max(pct(b) - pct(a), 0.1)}%" title="${fmtT(f.start)} – ${fmtT(f.end)}"></div>`;
+  });
+  if (dayKey(naiveNow()) === R.day) html += `<div class="nowline" style="left:${pct(naiveNow())}%"></div>`;
+  html += '<div class="cursor" id="cursor"></div><div id="tl-tip"></div>';
+  tl.innerHTML = html;
+  moveCursor();
+}
+function moveCursor(scroll) {
+  const c = $('cursor'); if (!c) return;
+  if (!R.cur) { c.style.display = 'none'; return; }
+  const v = $('rv'), t = R.cur.start + (v.currentTime || 0) * 1000, ds = dayStart(R.day);
+  if (t < ds || t >= ds + DAY) { c.style.display = 'none'; return; }
+  c.style.display = 'block'; c.style.left = ((t - ds) / DAY * 100) + '%';
+  if (scroll && R.zoom > 1) {
+    const sc = $('tl-scroll'), x = (t - ds) / DAY * $('tl').offsetWidth;
+    if (x < sc.scrollLeft + 20 || x > sc.scrollLeft + sc.clientWidth - 20) sc.scrollLeft = x - sc.clientWidth / 2;
+  }
+}
+function timeAtEvent(e) {
+  const r = $('tl').getBoundingClientRect();
+  return dayStart(R.day) + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * DAY;
+}
+$('tl').addEventListener('click', (e) => { if (R.day) seekToTime(timeAtEvent(e)); });
+$('tl').addEventListener('mousemove', (e) => {
+  const tip = $('tl-tip'); if (!tip || !R.day || e.pointerType === 'touch') return;
+  const r = $('tl').getBoundingClientRect();
+  tip.style.display = 'block'; tip.style.left = (e.clientX - r.left) + 'px'; tip.textContent = fmtT(timeAtEvent(e));
+});
+$('tl').addEventListener('mouseleave', () => { const t = $('tl-tip'); if (t) t.style.display = 'none'; });
+
+function seekToTime(t) {
+  const ds = dayStart(R.day), de = ds + DAY;
+  let f = R.files.find((x) => x.start <= t && t < x.end), off = 0;
+  if (f) off = (t - f.start) / 1000;
+  else {
+    f = R.files.find((x) => x.start > t && x.start < de);
+    if (f) toast(`Sem gravação às ${fmtT(t)} — indo para ${fmtT(f.start)}`);
+    else { const prev = [...R.files].reverse().find((x) => x.end <= t && x.end > ds);
+      if (!prev) return toast('Sem gravação neste dia.');
+      f = prev; off = Math.max(0, (f.end - f.start) / 1000 - 10); toast('Sem gravação depois deste horário.'); }
+  }
+  playFile(f, off);
+}
+
+function playFile(f, off) {
+  const v = $('rv'); R.cur = f;
+  $('rv-overlay').hidden = true;
+  v.onloadedmetadata = () => {
+    if (off > 0) v.currentTime = isFinite(v.duration) ? Math.min(off, Math.max(0, v.duration - 1)) : off;
+    v.play().catch(() => {});
+  };
+  v.onerror = () => { $('rv-overlay').hidden = false; $('rv-overlay').textContent = 'Não foi possível reproduzir aqui (provável H.265). Use “Baixar” e abra no VLC.'; };
+  v.src = 'rec/' + encodeURIComponent(f.name);
+  $('rv-info').textContent = `${dayKey(f.start).split('-').reverse().join('/')} · ${fmtT(f.start)} → ${fmtT(f.end)} · ${fmtMB(f.size)}`;
+  const dl = $('rv-dl'); dl.hidden = false; dl.href = v.src; dl.download = f.name;
+  moveCursor(true);
+}
+const $v = $('rv');
+$v.addEventListener('timeupdate', () => moveCursor(true));
+$v.addEventListener('seeked', () => moveCursor(true));
+$v.addEventListener('ended', () => step(1, true));
+
+function step(dir, auto) {
+  if (!R.cur) return;
+  const i = R.files.indexOf(R.cur), n = R.files[i + dir];
+  if (!n) { if (!auto) toast(dir > 0 ? 'Este é o trecho mais recente.' : 'Este é o trecho mais antigo.'); return; }
+  const k = dayKey(n.start);
+  if (k !== R.day && (dir > 0 ? n.start >= dayStart(R.day) + DAY : n.end <= dayStart(R.day))) { R.day = k; renderDays(); renderTimeline(); renderFileList(); }
+  playFile(n, 0);
+}
+$('btn-prev').onclick = () => step(-1);
+$('btn-next').onclick = () => step(1);
+$('btn-latest').onclick = () => {
+  const f = R.files[R.files.length - 1]; if (!f) return toast('Sem gravações ainda.');
+  const k = dayKey(f.start); if (k !== R.day) { R.day = k; renderDays(); renderTimeline(); renderFileList(); }
+  playFile(f, 0);
+};
+
+document.querySelectorAll('#zoom-seg button').forEach((b) => (b.onclick = () => {
+  R.zoom = Number(b.dataset.zoom);
+  document.querySelectorAll('#zoom-seg button').forEach((x) => x.setAttribute('aria-pressed', x === b));
+  renderTimeline();
+  const sc = $('tl-scroll'), w = $('tl').offsetWidth, ds = dayStart(R.day);
+  const ref = R.cur && R.cur.start >= ds && R.cur.start < ds + DAY ? R.cur.start : (dayKey(naiveNow()) === R.day ? naiveNow() : ds);
+  sc.scrollLeft = R.zoom === 1 ? 0 : (ref - ds) / DAY * w - sc.clientWidth / 2;
+}));
+
+function renderFileList() {
+  const ul = $('filelist'); ul.innerHTML = '';
+  if (!R.day) return;
+  const ds = dayStart(R.day), de = ds + DAY;
+  R.files.filter((f) => f.end > ds && f.start < de).reverse().forEach((f) => {
+    const li = document.createElement('li');
+    const b = document.createElement('button'); b.textContent = `${fmtT(f.start)} → ${fmtT(f.end)}`; b.onclick = () => { playFile(f, 0); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+    const s = document.createElement('span'); s.className = 'mut'; s.textContent = fmtMB(f.size);
+    const a = document.createElement('a'); a.className = 'btn'; a.textContent = 'Baixar'; a.href = 'rec/' + encodeURIComponent(f.name); a.download = f.name;
+    li.append(b, s, a); ul.append(li);
+  });
+}
+
+/* =============================== LOOP PRINCIPAL =============================== */
+async function tick() {
+  try { last = await (await api('api/status')).json(); } catch (e) { last = null; }
+  renderStatus(last);
+  if (!$('tab-rec').hidden) refreshRec();
+  const busy = last && (last.pending || (last.host && last.host.state === 'busy'));
+  setTimeout(tick, busy ? 1500 : 5000);
+}
+setInterval(() => { if (!$('tab-rec').hidden) refreshRec(true); }, 60000);
+showTab(store.get('tab'));
+tick();
+</script>
+</body>
+</html>

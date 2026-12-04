@@ -1,0 +1,8 @@
+[Unit]
+Description=camera-nvr: executa pedido de montar/desmontar o HDD
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/camera-nvr-hd-ctl
+NoNewPrivileges=yes

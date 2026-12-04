@@ -1,0 +1,194 @@
+name: camera-nvr
+
+# Local de gravação (definido no .env: MEDIA_ROOT, MOUNT_POINT, REC_DIR; veja .env.example).
+# Montamos MEDIA_ROOT (a pasta que CONTÉM o ponto de montagem do disco) com propagação rslave e no
+# MESMO caminho do host: assim o container enxerga o disco sendo desmontado/remontado (se montássemos
+# só a subpasta, ele ficaria com uma "foto" do disco antigo) e REC_DIR vale igual dentro e fora.
+x-media-volume: &media-rw
+  type: bind
+  source: ${MEDIA_ROOT:?defina MEDIA_ROOT no .env (veja .env.example)}
+  target: ${MEDIA_ROOT}
+  bind:
+    propagation: rslave
+
+x-media-volume-ro: &media-ro
+  type: bind
+  source: ${MEDIA_ROOT:?defina MEDIA_ROOT no .env (veja .env.example)}
+  target: ${MEDIA_ROOT}
+  read_only: true
+  bind:
+    propagation: rslave
+
+x-storage-env: &storage-env
+  REC_DIR: ${REC_DIR:?defina REC_DIR no .env (veja .env.example)}
+  MOUNT_POINT: ${MOUNT_POINT:-}
+
+# Pasta de pedidos/estado entre página, gravador e serviço do host (fica no SD, é pequena)
+x-control-rw: &control-rw
+  type: bind
+  source: ./control
+  target: /control
+
+x-control-ro: &control-ro
+  type: bind
+  source: ./control
+  target: /control
+  read_only: true
+
+x-hardening: &hardening
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  read_only: true
+  tmpfs: ["/tmp:rw,noexec,nosuid,size=8m"]
+  pids_limit: 64
+  logging:
+    driver: json-file
+    options: { max-size: "5m", max-file: "3" }
+
+services:
+  recorder:
+    <<: *hardening
+    build: ./tools
+    image: camera-nvr-tools:local
+    container_name: camera-nvr-recorder
+    command: ["/app/recorder.sh"]
+    env_file: .env
+    environment:
+      <<: *storage-env
+      TZ: ${TZ:-America/Sao_Paulo}    # nomes dos arquivos usam a hora local
+    user: "${PUID:-1000}:${PGID:-1000}"
+    cpus: 0.5
+    mem_limit: 128m
+    volumes: [*media-rw, *control-rw]
+    networks: [rec]
+    healthcheck:
+      # "paused" também é saudável (pausa pedida pelo usuário); sem disco = unhealthy
+      test: ["CMD-SHELL", "s=$$(cat /tmp/state); [ \"$$s\" = recording ] || [ \"$$s\" = paused ]"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  cleaner:
+    <<: *hardening
+    image: camera-nvr-tools:local
+    container_name: camera-nvr-cleaner
+    command: ["/app/cleaner.sh"]
+    environment:
+      <<: *storage-env
+      TZ: ${TZ:-America/Sao_Paulo}
+      RETENTION_HOURS: ${RETENTION_HOURS:-72}
+      MAX_GB: ${MAX_GB:-60}
+    user: "${PUID:-1000}:${PGID:-1000}"
+    cpus: 0.5              # o "faststart" regrava trechos fechados (cópia, sem recodificar)
+    mem_limit: 96m
+    volumes: [*media-rw, *control-ro]
+    network_mode: none
+    depends_on: [recorder]
+    healthcheck:           # o laço dá sinal de vida em /tmp/alive; ciclo de 5 min + remux de até 5 min por arquivo
+      test: ["CMD-SHELL", "[ -n \"$$(find /tmp/alive -mmin -20 2>/dev/null)\" ]"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  # Movimento (ONVIF PTZ) e ao vivo SOB DEMANDA: o ffmpeg só roda enquanto alguém assiste.
+  # Fica nas redes `ctl` (o nginx chega nele) e `rec` (ele chega na câmera, na LAN).
+  camera:
+    <<: *hardening
+    image: camera-nvr-tools:local
+    container_name: camera-nvr-camera
+    command: ["python3", "/app/camera_api.py"]
+    env_file: .env
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+    user: "${PUID:-1000}:${PGID:-1000}"
+    cpus: 1.5              # folga para a conversão H.264 (só enquanto alguém assiste)
+    mem_limit: 160m
+    pids_limit: 128
+    volumes:
+      - live:/live
+    networks: [ctl, rec]
+    depends_on: [controller]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request as u; u.urlopen('http://127.0.0.1:9100/health', timeout=3)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  controller:
+    <<: *hardening
+    image: camera-nvr-tools:local
+    container_name: camera-nvr-controller
+    command: ["python3", "/app/server.py"]
+    environment:
+      <<: *storage-env
+      TZ: ${TZ:-America/Sao_Paulo}    # a timeline precisa saber o fuso dos nomes dos arquivos
+    user: "${PUID:-1000}:${PGID:-1000}"
+    cpus: 0.3
+    mem_limit: 80m
+    volumes:
+      - *media-ro
+      - *control-rw
+      - type: bind              # o controller cria/troca o usuário (primeiro acesso e aba Conta)
+        source: ./auth
+        target: /auth
+      - type: bind
+        source: /run/camera-nvr
+        target: /hoststate
+        read_only: true
+    networks: [ctl]            # rede interna: sem acesso à internet
+    depends_on: [recorder]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request as u; u.urlopen('http://127.0.0.1:9000/health', timeout=3)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  web:
+    <<: *hardening
+    image: nginxinc/nginx-unprivileged:1.27-alpine   # TODO (no deploy): fixar digest
+    container_name: camera-nvr-web
+    user: "${PUID:-1000}:${PGID:-1000}"
+    cpus: 0.2
+    mem_limit: 48m
+    environment:
+      REC_DIR: ${REC_DIR:?defina REC_DIR no .env (veja .env.example)}
+      # o nginx official gera /tmp/rec.conf a partir do template (o caminho das gravações vem do .env)
+      NGINX_ENVSUBST_OUTPUT_DIR: /tmp
+    ports:
+      - "${WEB_PORT:-8099}:8080"
+    volumes:
+      - ./web/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./web/rec.conf.template:/etc/nginx/templates/rec.conf.template:ro
+      - ./web/index.html:/usr/share/nginx/html/index.html:ro
+      - ./web/login.html:/usr/share/nginx/html/login.html:ro
+      - ./web/hls.min.js:/usr/share/nginx/html/hls.min.js:ro
+      - live:/live:ro
+      - *media-ro
+    networks: [web, ctl]
+    depends_on: [controller]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+# Volume em RAM compartilhado entre o `live` (grava) e o `web` (serve): os segmentos HLS
+# nunca tocam o cartão SD nem o HDD.
+volumes:
+  live:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=32m,uid=${PUID:-1000},gid=${PGID:-1000},mode=0755,noexec,nosuid,nodev"
+
+networks:
+  rec: {}
+  web: {}
+  ctl:
+    internal: true

@@ -1,0 +1,9 @@
+# Gerado a partir do .env (REC_DIR) pelo entrypoint do nginx. Gravações somente leitura.
+# Arquivos com ponto (.nvr-ok) ficam fora da listagem.
+location /rec/ {
+  auth_request /_auth;
+  alias ${REC_DIR}/;
+  autoindex on;
+  autoindex_format json;
+  add_header Cache-Control "no-store";
+}
