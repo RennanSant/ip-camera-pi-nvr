@@ -154,3 +154,12 @@ Ele também bloqueia mensagens de commit com coautoria de IA e envios para fora 
 fazer fork, ajuste a regra de destino em `.githooks/pre-push`. Para linhas legítimas que o scanner confundir com dado
 sensível, use o comentário `guardrail:allow` na própria linha. Não use `git commit --no-verify`.
 Nunca coloque credenciais reais em issues ou pull requests.
+
+## Licença
+
+Copyright (C) 2026 Rennan Santiago. Este projeto é software livre, distribuído sob a **GNU General Public License <!-- guardrail:allow -->
+v3.0** (veja [`LICENSE`](LICENSE)): você pode usar, estudar, modificar e redistribuir, desde que as versões
+modificadas que distribuir continuem sob a mesma licença e com o código-fonte disponível. Não há garantia.
+
+Componente de terceiros: `web/hls.min.js` é o [hls.js](https://github.com/video-dev/hls.js) v1.5.17, licença
+Apache-2.0 (compatível com a GPLv3), incluído sem alterações.
