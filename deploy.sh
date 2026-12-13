@@ -13,8 +13,8 @@ REMOTE_DIR="${REMOTE_DIR:-camera-nvr}"   # relativo ao home do usuário no servi
 SSH=(ssh -i "$SSH_KEY" -o BatchMode=yes "$PI_HOST")
 
 echo ">> Enviando arquivos..."
-tar --exclude=.git --exclude=.env --exclude=control --exclude=auth --exclude='*.mp4' -czf - . \
-  | "${SSH[@]}" "mkdir -p $REMOTE_DIR/control && install -d -m 700 $REMOTE_DIR/auth && tar -xzf - -C $REMOTE_DIR && chmod +x $REMOTE_DIR/*.sh $REMOTE_DIR/host/*.sh"
+tar --exclude=.git --exclude=.env --exclude=.deploy.env --exclude=control --exclude=auth --exclude=ptzauto --exclude='*.mp4' -czf - . \
+  | "${SSH[@]}" "mkdir -p $REMOTE_DIR/control && install -d -m 700 $REMOTE_DIR/auth $REMOTE_DIR/ptzauto && tar -xzf - -C $REMOTE_DIR && chmod +x $REMOTE_DIR/*.sh $REMOTE_DIR/host/*.sh"
 
 echo ">> Instalando/atualizando a parte do host (systemd)..."
 "${SSH[@]}" "cd $REMOTE_DIR && sudo ./host/install-host.sh"
