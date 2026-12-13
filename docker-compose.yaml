@@ -103,13 +103,16 @@ services:
     env_file: .env
     environment:
       TZ: ${TZ:-America/Sao_Paulo}
+      PTZ_AUTO_FILE: /ptzauto/ptz-auto.json
     user: "${PUID:-1000}:${PGID:-1000}"
     cpus: 1.5              # folga para a conversão H.264 (só enquanto alguém assiste)
     mem_limit: 160m
     pids_limit: 128
     volumes:
       - live:/live
-      - *control-rw            # agenda/loop da câmera: /control/ptz-auto.json (sobrevive a reinício e deploy)
+      - type: bind             # agenda/loop da câmera (sobrevive a reinício e deploy). Pasta PRÓPRIA: o host reage a ./control (como root)
+        source: ./ptzauto
+        target: /ptzauto
     networks: [ctl, rec]
     depends_on: [controller]
     healthcheck:

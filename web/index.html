@@ -220,6 +220,7 @@
       </div>
       <div class="row"><button id="btn-live" class="primary grow">Iniciar</button></div>
       <div id="live-msg"></div>
+      <div id="live-awake" class="mut" hidden></div>
     </div>
 
     <div class="panel">
@@ -633,6 +634,37 @@ document.querySelectorAll('#mode-seg button').forEach((b) => (b.onclick = () => 
   if (was) startLive();
 }));
 
+// Tela acesa durante o ao vivo. 1) Wake Lock (iOS 16.4+, Android, desktop) — só existe em HTTPS/localhost;
+// 2) plano B para HTTP: um vídeo mudo de 2 s em loop, escondido, que o iOS conta como "mídia em reprodução".
+const NOSLEEP_SRC = 'data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAMybW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAB9AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAlx0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAB9AAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAEAAAABAAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAfQAAAAAAABAAAAAAHUbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAgABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABf21pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAT9zdGJsAAAAt3N0c2QAAAAAAAAAAQAAAKdhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAEAAQABIAAAASAAAAAAAAAABFUxhdmM2MC4zMS4xMDIgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAALWF2Y0MBQsAK/+EAFmdCwAraEJsBEAAAAwAQAAADAEDxImoBAARozg/IAAAAEHBhc3AAAAABAAAAAQAAABRidHJ0AAAAAAAACpwAAAqcAAAAGHN0dHMAAAAAAAAAAQAAAAQAACAAAAAAFHN0c3MAAAAAAAAAAQAAAAEAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAQAAAABAAAAJHN0c3oAAAAAAAAAAAAAAAQAAAKJAAAACgAAAAoAAAAKAAAAFHN0Y28AAAAAAAAAAQAAA2IAAABidWR0YQAAAFptZXRhAAAAAAAAACFoZGxyAAAAAAAAAABtZGlyYXBwbAAAAAAAAAAAAAAAAC1pbHN0AAAAJal0b28AAAAdZGF0YQAAAAEAAAAATGF2ZjYwLjE2LjEwMAAAAAhmcmVlAAACr21kYXQAAAJnBgX//2PcRem95tlIt5Ys2CDZI+7veDI2NCAtIGNvcmUgMTY0IHIzMTA4IC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyMyAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTAgcmVmPTEgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MToweDExMSBtZT1oZXggc3VibWU9MiBwc3k9MSBwc3lfcmQ9MS4wMDowLjAwIG1peGVkX3JlZj0wIG1lX3JhbmdlPTE2IGNocm9tYV9tZT0xIHRyZWxsaXM9MCA4eDhkY3Q9MCBjcW09MCBkZWFkem9uZT0yMSwxMSBmYXN0X3Bza2lwPTEgY2hyb21hX3FwX29mZnNldD0wIHRocmVhZHM9MiBsb29rYWhlYWRfdGhyZWFkcz0xIHNsaWNlZF90aHJlYWRzPTAgbnI9MCBkZWNpbWF0ZT0xIGludGVybGFjZWQ9MCBibHVyYXlfY29tcGF0PTAgY29uc3RyYWluZWRfaW50cmE9MCBiZnJhbWVzPTAgd2VpZ2h0cD0wIGtleWludD0yNTAga2V5aW50X21pbj0yIHNjZW5lY3V0PTQwIGludHJhX3JlZnJlc2g9MCByY19sb29rYWhlYWQ9MTAgcmM9Y3JmIG1idHJlZT0xIGNyZj0yMy4wIHFjb21wPTAuNjAgcXBtaW49MCBxcG1heD02OSBxcHN0ZXA9NCBpcF9yYXRpbz0xLjQwIGFxPTE6MS4wMACAAAAAGmWIhAU///8PRQABPf8nJyddddddddddddeAAAAABkGaIBTwjAAAAAZBmkAU8IwAAAAGQZpgEvCM';
+let wakeLock = null, nsVid = null;
+function awakeNote(t) { const e = $('live-awake'); e.textContent = t || ''; e.hidden = !t; }
+async function acquireAwake() {
+  if (wakeLock || (nsVid && !nsVid.paused)) return;
+  if ('wakeLock' in navigator) {
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+      awakeNote('🔆 A tela fica acesa enquanto o ao vivo estiver aberto.'); return;
+    } catch (e) { /* sem permissão ou bateria baixa: cai no plano B */ }
+  }
+  if (!nsVid) {
+    nsVid = document.createElement('video');
+    nsVid.muted = true; nsVid.loop = true; nsVid.playsInline = true; nsVid.setAttribute('playsinline', ''); nsVid.setAttribute('aria-hidden', 'true');
+    nsVid.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none';
+    nsVid.src = NOSLEEP_SRC; document.body.append(nsVid);
+  }
+  try { await nsVid.play(); awakeNote('🔆 A tela fica acesa enquanto o ao vivo estiver aberto (modo compatível).'); }
+  catch (e) { awakeNote('⚠️ Este navegador não deixou manter a tela acesa. Ajuste o bloqueio automático nos Ajustes do aparelho.'); }
+}
+function releaseAwake() {
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  if (nsVid) nsVid.pause();
+  awakeNote('');
+}
+// o Wake Lock é solto sozinho quando a aba some; ao voltar, pedimos de novo
+document.addEventListener('visibilitychange', () => { if (!document.hidden && liveOn) acquireAwake(); });
+
 let liveGen = 0, recoverN = 0, wd = null, lastT = -1, lastTAt = 0, okSince = 0;
 const RECOVER_MAX = 4;
 
@@ -650,7 +682,7 @@ function teardownPlayer() {
 }
 function stopLive(silent) {
   if (!liveOn) return;
-  liveOn = false; teardownPlayer();
+  liveOn = false; teardownPlayer(); releaseAwake();
   $('btn-live').textContent = 'Iniciar'; liveOverlay('Toque em “Iniciar” para ver ao vivo'); if (!silent) liveMsg('');
   post('api/cam/live', { mode: 'off' }).catch(() => {});
 }
@@ -671,6 +703,7 @@ function recoverLive(why) {
 async function startLive() {
   if (liveOn) return;
   liveOn = true; recoverN = 0; liveMsg(''); $('btn-live').textContent = 'Parar'; liveOverlay('Iniciando…');
+  acquireAwake();                       // ainda dentro do toque do usuário (o iOS exige para tocar vídeo)
   const g = ++liveGen;
   try {
     let r = null;
@@ -859,6 +892,8 @@ let AG = null, agAt = 0, agPresets = [], agPresetsOk = true;
 let agEdit = null, agPos = null, agDays = new Set([0, 1, 2, 3, 4, 5, 6]);
 let agLoopSel = [], agLoopSec = 30, agLoopWin = { on: false, from: '22:00', to: '06:00' }, agLoopDirty = false, agSaveT = null;
 
+const setHtml = (el, html) => { if (el._h !== html) { el._h = html; el.innerHTML = html; } };   // não recria o DOM se nada mudou (evita perder toques)
+let agVer = 0;
 const agName = (tok) => { const p = agPresets.find((x) => x.token === tok); return p ? p.name : (agPresetsOk ? '(posição removida)' : tok); };
 const agMsg = (t, cls = 'err') => { $('ag-msg').innerHTML = t ? `<div class="box ${cls}">${esc(t)}</div>` : ''; };
 function agSavedFlash() { const s = $('ag-saved'); s.classList.add('show'); clearTimeout(agSavedFlash.t); agSavedFlash.t = setTimeout(() => s.classList.remove('show'), 1800); }
@@ -881,16 +916,18 @@ async function agCall(body, okMsg) {
     const r = await post('api/cam/auto', body);
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.ok === false) { toast(j.error || 'Não foi possível salvar (' + r.status + ').', 4500); return false; }
-    AG = j; agAt = Date.now(); agSyncLoopFromServer(true); agRender();
+    agVer++; AG = j; agAt = Date.now(); agSyncLoopFromServer(true); agRender();
     if (okMsg) toast(okMsg);
     return true;
   } catch (e) { toast('Sem resposta do servidor.'); return false; }
 }
 async function loadAuto(poll) {          // poll=true: só o estado (as posições salvas exigem falar com a câmera)
+  const v0 = agVer;
   try {
     const [a, p] = await Promise.all([api('api/cam/auto').then((r) => r.json()),
       poll ? null : api('api/cam/ptz').then((r) => r.json()).catch(() => ({ ok: false, presets: [] }))]);
     if (p) { agPresetsOk = p.ok !== false; if (agPresetsOk) agPresets = p.presets || []; }
+    if (v0 !== agVer) return;             // um comando seu terminou enquanto isso: esta resposta já é velha
     AG = a; agAt = Date.now(); agSyncLoopFromServer(false); agRender();
   } catch (e) { /* 401 já redireciona */ if (e.message !== '401') agMsg('Sem resposta do servidor da câmera.'); }
 }
@@ -911,29 +948,29 @@ function agRender() {
 }
 function agRenderForm() {
   const box = $('ag-pos');
-  if (!agPresets.length) { box.innerHTML = '<span class="mut">Nenhuma posição salva. Salve posições na aba Ao vivo.</span>'; $('ag-add').disabled = true; return; }
+  if (!agPresets.length) { setHtml(box, agPresetsOk ? '<span class="mut">Nenhuma posição salva. Salve posições na aba Ao vivo.</span>' : '<span class="mut">A câmera não respondeu agora; não consegui listar as posições. Tente de novo em instantes.</span>'); $('ag-add').disabled = true; return; }
   $('ag-add').disabled = false;
   if (!agPos || !agPresets.some((p) => p.token === agPos)) agPos = agPresets[0].token;
-  box.innerHTML = agPresets.map((p) => `<button class="pc" data-t="${esc(p.token)}" aria-pressed="${p.token === agPos}">${esc(p.name)}</button>`).join('');
-  $('ag-days').innerHTML = AG_DAYS.map((l, i) => `<button class="day ${agDays.has(i) ? 'on' : ''}" data-d="${i}" title="${AG_DAYN[i]}" aria-pressed="${agDays.has(i)}">${l}</button>`).join('');
+  setHtml(box, agPresets.map((p) => `<button class="pc" data-t="${esc(p.token)}" aria-pressed="${p.token === agPos}">${esc(p.name)}</button>`).join(''));
+  setHtml($('ag-days'), AG_DAYS.map((l, i) => `<button class="day ${agDays.has(i) ? 'on' : ''}" data-d="${i}" title="${AG_DAYN[i]}" aria-pressed="${agDays.has(i)}">${l}</button>`).join(''));
 }
 function agRenderList() {
   const items = AG.schedules.slice().sort((a, b) => a.time.localeCompare(b.time));
-  $('ag-items').innerHTML = items.map((s) => `
+  setHtml($('ag-items'), items.map((s) => `
     <div class="sch ${s.on ? '' : 'off'}" data-id="${esc(s.id)}">
       <div class="time">${s.time}</div>
       <div><div class="pos">→ ${esc(agName(s.token))}</div><div class="mut">${s.name ? esc(s.name) + ' · ' : ''}${agDaysTxt(s.days)}</div></div>
       <button class="sw" role="switch" aria-checked="${s.on}" data-act="toggle" aria-label="Ativar ou desativar"></button>
       <div class="days">${AG_DAYS.map((l, i) => `<span class="day ${s.days.includes(i) ? 'on' : ''}" title="${AG_DAYN[i]}">${l}</span>`).join('')}</div>
       <div class="acts"><button class="ghost" data-act="test">▶ Testar agora</button><button class="ghost" data-act="edit">Editar</button><button class="ghost" data-act="del" style="color:var(--bad);border-color:var(--bad)">Apagar</button></div>
-    </div>`).join('');
+    </div>`).join(''));
   $('ag-empty').hidden = items.length > 0;
   $('ag-count').textContent = `${AG.schedules.filter((s) => s.on).length} ativa(s) de ${AG.schedules.length}`;
 }
 function agRenderLoop() {
-  $('ag-lpos').innerHTML = agPresets.length ? agPresets.map((p) => { const i = agLoopSel.indexOf(p.token);
+  setHtml($('ag-lpos'), agPresets.length ? agPresets.map((p) => { const i = agLoopSel.indexOf(p.token);
     return `<button class="pc" data-t="${esc(p.token)}" aria-pressed="${i >= 0}">${i >= 0 ? `<span class="n">${i + 1}</span> ` : ''}${esc(p.name)}</button>`; }).join('')
-    : '<span class="mut">Nenhuma posição salva. Salve posições na aba Ao vivo.</span>';
+    : '<span class="mut">Nenhuma posição disponível. Salve posições na aba Ao vivo.</span>');
   document.querySelectorAll('#ag-quick button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.s === agLoopSec)));
   if (document.activeElement !== $('ag-sec')) $('ag-sec').value = agLoopSec;
   $('ag-win').setAttribute('aria-checked', agLoopWin.on); $('ag-win-box').hidden = !agLoopWin.on;
@@ -957,7 +994,7 @@ function agRenderNext() {                   // chamado a cada segundo (contagem 
     if (l.running) {
       const left = Math.max(0, Math.round(l.next_in - el));
       $('ag-next-big').textContent = l.current ? `Agora: ${agName(l.current)}` : 'Iniciando…';
-      $('ag-next-sub').textContent = AG.paused_manual ? 'Pausado por uso manual dos controles' : `próxima troca em ${left} s`;
+      $('ag-next-sub').textContent = l.error ? `⚠️ Câmera sem resposta (${l.error}); o loop segue tentando` : AG.paused_manual ? 'Pausado por uso manual dos controles' : `próxima troca em ${left} s`;
       $('ag-fill').style.width = Math.min(100, 100 * (l.seconds - left) / l.seconds) + '%';
     } else { $('ag-next-big').textContent = 'Loop parado'; $('ag-next-sub').textContent = 'Escolha o intervalo e as posições e toque em Iniciar.'; $('ag-fill').style.width = '0'; }
     return;
@@ -968,8 +1005,8 @@ function agRenderNext() {                   // chamado a cada segundo (contagem 
 }
 function agRenderHist() {
   const SRC = { sched: 'agenda', loop: 'loop', manual: 'manual' };
-  $('ag-hlist').innerHTML = AG.history.map((h) => `<li><span class="grow">${agWhen(h.ts)} → ${esc(h.name || h.token)} <span class="mut">· ${SRC[h.src] || h.src}</span>${h.err ? `<br><span class="mut">${esc(h.err)}</span>` : ''}</span>
-    <span class="tag ${h.ok ? 'ok' : 'bad'}">${h.ok ? 'concluído' : 'falhou'}</span></li>`).join('');
+  setHtml($('ag-hlist'), AG.history.map((h) => `<li><span class="grow">${agWhen(h.ts)} → ${esc(h.name || h.token)} <span class="mut">· ${SRC[h.src] || h.src}</span>${h.err ? `<br><span class="mut">${esc(h.err)}</span>` : ''}</span>
+    <span class="tag ${h.ok ? 'ok' : 'bad'}">${h.ok ? 'concluído' : 'falhou'}</span></li>`).join(''));
   $('ag-hempty').hidden = AG.history.length > 0;
 }
 setInterval(() => { if (!$('tab-auto').hidden && !document.hidden) agRenderNext(); }, 1000);

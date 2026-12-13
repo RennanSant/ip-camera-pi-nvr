@@ -10,6 +10,7 @@
 """
 import base64
 import calendar
+import copy
 import datetime as dt
 import hashlib
 import json
@@ -210,8 +211,9 @@ ptz = Ptz()
 
 
 # ---------------------------------------------------------------- movimentação automática (agenda / loop)
-CONTROL = os.environ.get("CONTROL_DIR", "/control")
-AUTO_FILE = os.environ.get("PTZ_AUTO_FILE", os.path.join(CONTROL, "ptz-auto.json"))
+# Estado em pasta PRÓPRIA (./ptzauto), não em ./control: o host reage a arquivos de control/ (ex.: pedido de
+# desmontar o HDD, como root), e este container fala com a LAN (ffmpeg/câmera) e não deve poder escrever lá.
+AUTO_FILE = os.environ.get("PTZ_AUTO_FILE", "/ptzauto/ptz-auto.json")
 AUTO_MODES = ("off", "sched", "loop")
 MANUAL_PAUSE = 10            # s: depois de um comando manual (joystick/posição), o automático espera
 RETRY_WINDOW = 300           # s: horário agendado com a câmera fora do ar -> tenta de novo por 5 min
@@ -231,6 +233,8 @@ def _default_auto():
 
 def _clean_schedule(d, sid=None):
     """Valida uma programação vinda do navegador ou do arquivo. Devolve (dict, None) ou (None, erro)."""
+    if not isinstance(d, dict):
+        return None, "programação inválida"
     time_s, tok, days, name = d.get("time"), d.get("token"), d.get("days"), d.get("name", "")
     if not isinstance(time_s, str) or not HHMM.match(time_s):
         return None, "horário inválido"
@@ -244,9 +248,36 @@ def _clean_schedule(d, sid=None):
             "on": d.get("on", True) is not False, "name": name.strip()}, None
 
 
+def _parse_state(raw):
+    """Converte o conteúdo do arquivo no estado interno, descartando só o que estiver inválido."""
+    st = _default_auto()
+    if not isinstance(raw, dict):
+        raise ValueError("conteúdo não é um objeto")
+    if raw.get("mode") in AUTO_MODES:
+        st["mode"] = raw["mode"]
+    for s in (raw.get("schedules") or [])[:MAX_SCHEDULES]:
+        c, _ = _clean_schedule(s, str(s.get("id", ""))[:16] or None if isinstance(s, dict) else None)
+        if c and c["id"] not in {x["id"] for x in st["schedules"]}:
+            st["schedules"].append(c)
+    ids = {s["id"] for s in st["schedules"]}
+    st["fired"] = {k: v for k, v in (raw.get("fired") or {}).items() if k in ids and isinstance(v, str)}
+    lp = raw.get("loop") if isinstance(raw.get("loop"), dict) else {}
+    sec = lp.get("seconds")
+    st["loop"]["seconds"] = sec if isinstance(sec, int) and not isinstance(sec, bool) and LOOP_MIN <= sec <= LOOP_MAX else 30
+    st["loop"]["positions"] = [t for t in (lp.get("positions") or []) if isinstance(t, str) and TOKEN_RE.match(t)][:MAX_LOOP_POS]
+    st["loop"]["running"] = lp.get("running") is True and st["mode"] == "loop" and len(st["loop"]["positions"]) >= 2
+    st["loop"]["win_on"] = lp.get("win_on") is True
+    for k, dflt in (("win_from", "22:00"), ("win_to", "06:00")):
+        v = lp.get(k)
+        st["loop"][k] = v if isinstance(v, str) and HHMM.match(v) else dflt
+    st["history"] = [h for h in (raw.get("history") or [])
+                     if isinstance(h, dict) and isinstance(h.get("ts"), int) and isinstance(h.get("token"), str)][:MAX_HISTORY]
+    return st
+
+
 class Auto:
     """Agenda de posições e loop. Roda aqui (no servidor), então vale com a página fechada.
-    Estado em AUTO_FILE (escrita atômica); se estiver ilegível, assume 'desligado'."""
+    Estado em AUTO_FILE (fsync + rename atômico + cópia .bak); se nada for legível, assume 'desligado'."""
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -255,53 +286,43 @@ class Auto:
         self.loop_idx = 0
         self.loop_next = 0.0
         self.loop_cur = None
-        self.attempts = {}      # id -> {"date", "n", "last", "err"}
+        self.loop_err = ""       # só em memória: câmera sem resposta no loop (evita inundar histórico/SD)
+        self.attempts = {}       # id -> {"date", "last"}
         self.load()
 
     # --- persistência
     def load(self):
-        try:
-            with open(AUTO_FILE, encoding="utf-8") as f:
-                raw = json.load(f)
-        except FileNotFoundError:
-            return
-        except (OSError, ValueError) as e:
-            log(f"auto: arquivo ilegível ({e}); começando DESLIGADO")
-            return
-        try:
-            st = _default_auto()
-            if raw.get("mode") in AUTO_MODES:
-                st["mode"] = raw["mode"]
-            for s in (raw.get("schedules") or [])[:MAX_SCHEDULES]:
-                c, err = _clean_schedule(s, str(s.get("id", ""))[:16] or None)
-                if c:
-                    st["schedules"].append(c)
-            ids = {s["id"] for s in st["schedules"]}
-            st["fired"] = {k: v for k, v in (raw.get("fired") or {}).items() if k in ids and isinstance(v, str)}
-            lp = raw.get("loop") or {}
-            sec = lp.get("seconds")
-            st["loop"]["seconds"] = sec if isinstance(sec, int) and LOOP_MIN <= sec <= LOOP_MAX else 30
-            st["loop"]["positions"] = [t for t in (lp.get("positions") or []) if isinstance(t, str) and TOKEN_RE.match(t)][:MAX_LOOP_POS]
-            st["loop"]["running"] = lp.get("running") is True and st["mode"] == "loop" and len(st["loop"]["positions"]) >= 2
-            st["loop"]["win_on"] = lp.get("win_on") is True
-            for k, dflt in (("win_from", "22:00"), ("win_to", "06:00")):
-                v = lp.get(k)
-                st["loop"][k] = v if isinstance(v, str) and HHMM.match(v) else dflt
-            st["history"] = [h for h in (raw.get("history") or []) if isinstance(h, dict)][:MAX_HISTORY]
+        for path in (AUTO_FILE, AUTO_FILE + ".bak"):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    st = _parse_state(json.load(f))
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError, TypeError, AttributeError) as e:
+                log(f"auto: {os.path.basename(path)} ilegível ({e})")
+                continue
             self.st = st
             if st["loop"]["running"]:
                 self.loop_next = time.time() + 5     # dá um respiro após reiniciar
-            log(f"auto: carregado modo={st['mode']} programações={len(st['schedules'])} loop={'ligado' if st['loop']['running'] else 'parado'}")
-        except Exception as e:
-            log(f"auto: conteúdo inválido ({e}); começando DESLIGADO")
-            self.st = _default_auto()
+            log(f"auto: carregado de {os.path.basename(path)}: modo={st['mode']} programações={len(st['schedules'])} "
+                f"loop={'ligado' if st['loop']['running'] else 'parado'}")
+            return
+        if os.path.exists(AUTO_FILE) or os.path.exists(AUTO_FILE + ".bak"):
+            log("auto: nenhum arquivo legível; começando DESLIGADO")
 
     def _save(self):
-        """Chamar com self.lock. Falha ao gravar não derruba nada: só avisa no log."""
+        """Chamar com self.lock. Escreve em arquivo temporário, fsync, guarda o anterior em .bak e troca (rename)."""
         tmp = AUTO_FILE + ".tmp"
         try:
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(self.st, f, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            if os.path.exists(AUTO_FILE):
+                try:
+                    os.replace(AUTO_FILE, AUTO_FILE + ".bak")
+                except OSError:
+                    pass
             os.replace(tmp, AUTO_FILE)
             return True
         except OSError as e:
@@ -326,10 +347,9 @@ class Auto:
             if src != "loop":
                 name = next((p["name"] for p in ptz.presets() if p["token"] == token), None) or token
             ptz.goto_preset(token)
-            ok, err = True, ""
+            return True, "", name
         except CameraError as e:
-            ok, err = False, str(e)
-        return ok, err, name
+            return False, str(e), name
 
     def _win_ok(self, now):
         lp = self.st["loop"]
@@ -340,12 +360,25 @@ class Auto:
         t = int(lp["win_to"][:2]) * 60 + int(lp["win_to"][3:])
         return f <= cur < t if f <= t else (cur >= f or cur < t)
 
+    def _mark_passed(self, only=None):
+        """Marca como já executado o que passou hoje: criar/editar/ativar uma programação (ou ligar o modo
+        agendado) não pode disparar um horário antigo na hora; só vale o que ainda está por vir."""
+        now = dt.datetime.now()
+        today, dow = now.date().isoformat(), (now.weekday() + 1) % 7
+        for s in self.st["schedules"]:
+            if only and s["id"] != only:
+                continue
+            h, m = int(s["time"][:2]), int(s["time"][3:])
+            if dow in s["days"] and now >= now.replace(hour=h, minute=m, second=0, microsecond=0):
+                self.st["fired"][s["id"]] = today
+
     # --- estado para a página
     def snapshot(self):
         now = time.time()
         with self.lock:
             lp = dict(self.st["loop"])
             lp["current"] = self.loop_cur
+            lp["error"] = self.loop_err
             lp["next_in"] = max(0, int(self.loop_next - now)) if lp["running"] else None
             lp["in_window"] = self._win_ok(dt.datetime.now())
             return {"ok": True, "mode": self.st["mode"], "schedules": [dict(s) for s in self.st["schedules"]],
@@ -370,59 +403,72 @@ class Auto:
 
     # --- comandos (vindos da página)
     def command(self, d):
+        """Aplica um comando de forma transacional: se não der para gravar em disco, o estado volta ao que era."""
         a = d.get("action")
-        with self.lock:
-            if a == "set_mode":
-                if d.get("mode") not in AUTO_MODES:
-                    return 400, "modo inválido"
-                self.st["mode"] = d["mode"]
-                if d["mode"] != "loop":
-                    self.st["loop"]["running"] = False
-                    self.loop_cur = None
-            elif a in ("save_schedule", "toggle_schedule", "delete_schedule"):
-                err = self._schedule_cmd(a, d)
-                if err:
-                    return 400, err
-            elif a == "loop_config":
-                sec, pos = d.get("seconds"), d.get("positions")
-                if not isinstance(sec, int) or isinstance(sec, bool) or not LOOP_MIN <= sec <= LOOP_MAX:
-                    return 400, f"intervalo de {LOOP_MIN} a {LOOP_MAX} segundos"
-                if not isinstance(pos, list) or len(pos) > MAX_LOOP_POS or not all(isinstance(t, str) and TOKEN_RE.match(t) for t in pos):
-                    return 400, "posições inválidas"
-                wf, wt = d.get("win_from", "22:00"), d.get("win_to", "06:00")
-                if not (isinstance(wf, str) and HHMM.match(wf) and isinstance(wt, str) and HHMM.match(wt)):
-                    return 400, "período inválido"
-                lp = self.st["loop"]
-                lp.update(seconds=sec, positions=list(dict.fromkeys(pos)), win_on=d.get("win_on") is True, win_from=wf, win_to=wt)
-                if lp["running"] and len(lp["positions"]) < 2:
-                    lp["running"] = False
-                self.loop_idx = 0
-            elif a == "loop_toggle":
-                lp = self.st["loop"]
-                if d.get("running") is True:
-                    if self.st["mode"] != "loop":
-                        return 400, "escolha o modo loop primeiro"
-                    if len(lp["positions"]) < 2:
-                        return 400, "escolha pelo menos 2 posições"
-                    lp["running"], self.loop_idx, self.loop_next = True, 0, time.time()
-                else:
-                    lp["running"], self.loop_cur = False, None
-            elif a == "test":
-                tok = d.get("token")
-                if not isinstance(tok, str) or not TOKEN_RE.match(tok):
-                    return 400, "posição inválida"
-            else:
-                return 400, "ação inválida"
-            if a != "test" and not self._save():
-                return 500, "não consegui gravar no disco"
-        if a == "test":                     # fora do lock: fala com a câmera
+        if a == "test":
+            tok = d.get("token")
+            if not isinstance(tok, str) or not TOKEN_RE.match(tok):
+                return 400, "posição inválida"
             self.touch_manual()
-            ok, err, name = self._goto(d["token"], "manual")
+            ok, err, name = self._goto(tok, "manual")
             with self.lock:
-                self._history(d["token"], name, "manual", ok, err)
+                self._history(tok, name, "manual", ok, err)
                 self._save()
-            if not ok:
-                return 502, err
+            return (200, None) if ok else (502, err)
+        with self.lock:
+            backup = copy.deepcopy(self.st)
+            rt = (self.loop_idx, self.loop_next, self.loop_cur, self.loop_err)
+            code, err = self._apply(a, d)
+            if code != 200:
+                self.st = backup
+                return code, err
+            if not self._save():
+                self.st = backup
+                self.loop_idx, self.loop_next, self.loop_cur, self.loop_err = rt
+                return 500, "não consegui gravar no disco; nada foi alterado"
+        return 200, None
+
+    def _apply(self, a, d):
+        """Muda self.st (chamar com o lock; quem chama desfaz tudo se algo falhar)."""
+        if a == "set_mode":
+            if d.get("mode") not in AUTO_MODES:
+                return 400, "modo inválido"
+            self.st["mode"] = d["mode"]
+            if d["mode"] != "loop":
+                self.st["loop"]["running"] = False
+                self.loop_cur, self.loop_err = None, ""
+            if d["mode"] == "sched":
+                self._mark_passed()
+        elif a in ("save_schedule", "toggle_schedule", "delete_schedule"):
+            err = self._schedule_cmd(a, d)
+            if err:
+                return 400, err
+        elif a == "loop_config":
+            sec, pos = d.get("seconds"), d.get("positions")
+            if not isinstance(sec, int) or isinstance(sec, bool) or not LOOP_MIN <= sec <= LOOP_MAX:
+                return 400, f"intervalo de {LOOP_MIN} a {LOOP_MAX} segundos"
+            if not isinstance(pos, list) or len(pos) > MAX_LOOP_POS or not all(isinstance(t, str) and TOKEN_RE.match(t) for t in pos):
+                return 400, "posições inválidas"
+            wf, wt = d.get("win_from", "22:00"), d.get("win_to", "06:00")
+            if not (isinstance(wf, str) and HHMM.match(wf) and isinstance(wt, str) and HHMM.match(wt)):
+                return 400, "período inválido"
+            lp = self.st["loop"]
+            lp.update(seconds=sec, positions=list(dict.fromkeys(pos)), win_on=d.get("win_on") is True, win_from=wf, win_to=wt)
+            if lp["running"] and len(lp["positions"]) < 2:
+                lp["running"] = False
+            self.loop_idx = 0
+        elif a == "loop_toggle":
+            lp = self.st["loop"]
+            if d.get("running") is True:
+                if self.st["mode"] != "loop":
+                    return 400, "escolha o modo loop primeiro"
+                if len(lp["positions"]) < 2:
+                    return 400, "escolha pelo menos 2 posições"
+                lp["running"], self.loop_idx, self.loop_next, self.loop_err = True, 0, time.time(), ""
+            else:
+                lp["running"], self.loop_cur, self.loop_err = False, None, ""
+        else:
+            return 400, "ação inválida"
         return 200, None
 
     def _schedule_cmd(self, a, d):
@@ -440,9 +486,11 @@ class Auto:
                 sch.append(c)
             else:
                 old = next(s for s in sch if s["id"] == sid)
-                c["on"] = old["on"] if "on" not in d else c["on"]
+                if "on" not in d:
+                    c["on"] = old["on"]
                 sch[sch.index(old)] = c
                 self.st["fired"].pop(sid, None)
+            self._mark_passed(c["id"])
             return None
         sid = d.get("id")
         s = next((x for x in sch if x["id"] == sid), None) if isinstance(sid, str) else None
@@ -450,6 +498,9 @@ class Auto:
             return "programação não encontrada"
         if a == "toggle_schedule":
             s["on"] = d.get("on") is True
+            self.st["fired"].pop(sid, None)
+            if s["on"]:
+                self._mark_passed(sid)
         else:
             sch.remove(s)
             self.st["fired"].pop(sid, None)
@@ -480,57 +531,57 @@ class Auto:
                     if self._paused():
                         self.loop_next = self.last_manual + MANUAL_PAUSE
                     else:
-                        tok = lp["positions"][self.loop_idx % len(lp["positions"])]
+                        loop_tok = lp["positions"][self.loop_idx % len(lp["positions"])]
                         self.loop_idx += 1
                         self.loop_next = time.time() + lp["seconds"]
-                        loop_tok = tok
         if due:                                            # fora do lock: fala com a câmera
-            self._run_schedule(due, now)
+            self._run_schedule(*due)
         if loop_tok:
             ok, err, name = self._goto(loop_tok, "loop")
             with self.lock:
                 if ok:
-                    self.loop_cur = loop_tok       # só em memória: gravar a cada troca desgastaria o cartão SD
+                    self.loop_cur, self.loop_err = loop_tok, ""      # só em memória: gravar a cada troca desgastaria o SD
                 else:
-                    self._history(loop_tok, name, "loop", False, err)
-                    self._save()
+                    first = not self.loop_err                        # só a PRIMEIRA falha da sequência vai ao histórico/disco
+                    self.loop_err = err
+                    if first:
+                        self._history(loop_tok, name, "loop", False, err + " (o loop segue tentando)")
+                        self._save()
 
     def _due(self, now):
-        today = now.date().isoformat()
-        dow = (now.weekday() + 1) % 7
-        for s in self.st["schedules"]:
-            if not s["on"] or dow not in s["days"] or self.st["fired"].get(s["id"]) == today:
-                continue
-            h, m = int(s["time"][:2]), int(s["time"][3:])
-            delta = (now - now.replace(hour=h, minute=m, second=0, microsecond=0)).total_seconds()
-            if not 0 <= delta <= RETRY_WINDOW or self._paused():
-                continue
-            at = self.attempts.get(s["id"])
-            if at and at["date"] == today and time.time() - at["last"] < RETRY_EVERY:
-                continue
-            return dict(s)
+        """Próxima execução pendente: (programação, data da ocorrência, horário dela). Olha hoje e ontem,
+        para o retry de uma programação das 23:58 continuar depois da meia-noite."""
+        for back in (0, 1):
+            base = now - dt.timedelta(days=back)
+            day, dow = base.date().isoformat(), (base.weekday() + 1) % 7
+            for s in self.st["schedules"]:
+                if not s["on"] or dow not in s["days"] or self.st["fired"].get(s["id"]) == day:
+                    continue
+                at_ = base.replace(hour=int(s["time"][:2]), minute=int(s["time"][3:]), second=0, microsecond=0)
+                if not 0 <= (now - at_).total_seconds() <= RETRY_WINDOW or self._paused():
+                    continue
+                at = self.attempts.get(s["id"])
+                if at and at["date"] == day and time.time() - at["last"] < RETRY_EVERY:
+                    continue
+                return dict(s), day, at_
         return None
 
-    def _run_schedule(self, s, now):
-        today = now.date().isoformat()
+    def _run_schedule(self, s, day, at_):
         ok, err, name = self._goto(s["token"], "sched")
         with self.lock:
-            at = self.attempts.setdefault(s["id"], {"date": today, "n": 0, "last": 0, "err": ""})
-            if at["date"] != today:
-                at.update(date=today, n=0)
-            at["n"] += 1
-            at["last"] = time.time()
-            at["err"] = err
-            h, m = int(s["time"][:2]), int(s["time"][3:])
-            expired = (now - now.replace(hour=h, minute=m, second=0, microsecond=0)).total_seconds() + RETRY_EVERY > RETRY_WINDOW
+            cur = next((x for x in self.st["schedules"] if x["id"] == s["id"]), None)
+            if cur is None:                                  # apagada enquanto falávamos com a câmera
+                return
+            self.attempts[s["id"]] = {"date": day, "last": time.time()}
+            expired = (dt.datetime.now() - at_).total_seconds() + RETRY_EVERY > RETRY_WINDOW
             if ok:
-                self.st["fired"][s["id"]] = today
+                self.st["fired"][s["id"]] = day
                 self.loop_cur = None
                 self._history(s["token"], name, "sched", True)
                 self._save()
                 self.attempts.pop(s["id"], None)
             elif expired:
-                self.st["fired"][s["id"]] = today
+                self.st["fired"][s["id"]] = day
                 self._history(s["token"], name, "sched", False, f"{err} (tentou por {RETRY_WINDOW // 60} min)")
                 self._save()
                 self.attempts.pop(s["id"], None)
@@ -706,7 +757,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/cam/ptz":
             return self._ptz(data)
         if path == "/api/cam/auto":
-            code, err = auto.command(data)
+            try:
+                code, err = auto.command(data)
+            except Exception as e:           # nunca derrubar a conexão sem resposta (o nginx devolveria 502 mudo)
+                log(f"auto: erro em {data.get('action')!r}: {type(e).__name__}: {e}")
+                code, err = 500, "erro interno ao processar o pedido"
             return self._send(code, auto.snapshot() if code == 200 else {"ok": False, "error": err})
         self._send(404, {"error": "not found"})
 
