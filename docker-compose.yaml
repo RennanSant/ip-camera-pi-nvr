@@ -109,6 +109,7 @@ services:
     pids_limit: 128
     volumes:
       - live:/live
+      - *control-rw            # agenda/loop da câmera: /control/ptz-auto.json (sobrevive a reinício e deploy)
     networks: [ctl, rec]
     depends_on: [controller]
     healthcheck:
@@ -167,6 +168,7 @@ services:
       - ./web/index.html:/usr/share/nginx/html/index.html:ro
       - ./web/login.html:/usr/share/nginx/html/login.html:ro
       - ./web/hls.min.js:/usr/share/nginx/html/hls.min.js:ro
+      - ./web/assets:/usr/share/nginx/html/assets:ro
       - live:/live:ro
       - *media-ro
     networks: [web, ctl]

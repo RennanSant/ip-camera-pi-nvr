@@ -5,6 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
+<meta name="description" content="Câmera NVR: gravações, imagem ao vivo e movimentação da câmera ICSee no Raspberry Pi.">
+<meta name="application-name" content="Câmera NVR">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14161a" media="(prefers-color-scheme: dark)">
+<meta name="format-detection" content="telephone=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Câmera NVR">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
 <title>Câmera NVR</title>
 <style>
   :root { --bg:#fff; --fg:#1a1a1a; --mut:#666; --bd:#ddd; --ac:#0b6bcb; --ac-fg:#fff; --ok:#1a7f37; --yel:#b7791f; --bad:#c62828;
@@ -16,6 +30,7 @@
             --blk:#4c9aff; --blk-live:#f59e0b; --track:#262a31; }
   }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  [hidden] { display:none !important; }
   body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui,sans-serif;
          padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   main { max-width:960px; margin:0 auto; padding:0 12px 24px; }
@@ -33,7 +48,7 @@
   @keyframes pulse { 0%,100% { opacity:1; box-shadow:0 0 6px var(--c); } 50% { opacity:.3; box-shadow:none; } }
   @media (prefers-reduced-motion: reduce) { .chip-s i { animation:none; } }
   .tabs { display:flex; gap:6px; position:sticky; top:0; z-index:5; background:var(--bg); padding:6px 0 10px; }
-  .tab { flex:1; }
+  .tab { flex:1; padding-left:4px; padding-right:4px; min-width:0; }
   .tab[aria-selected="true"] { background:var(--ac); color:var(--ac-fg); border-color:var(--ac); }
   .panel { border:1px solid var(--bd); background:var(--card); border-radius:12px; padding:12px; margin-bottom:12px; }
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
@@ -111,6 +126,43 @@
   .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; vertical-align:middle; border:1px solid var(--bd); }
   #toast { position:fixed; left:50%; bottom:calc(16px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#000d; color:#fff;
            padding:8px 14px; border-radius:10px; font-size:.9rem; max-width:90vw; z-index:20; display:none; }
+  /* agenda (movimentação automática) */
+  #ag-mode { width:100%; font-weight:600; flex:none; }
+  #ag-stack { display:flex; flex-direction:column; gap:12px; margin-top:12px; }
+  #ag-stack > .panel { margin-bottom:0; }
+  .ag-next { display:flex; gap:14px; align-items:center; }
+  .ag-next .big { font-size:1.45rem; font-weight:700; letter-spacing:-.5px; }
+  .ag-next .ico { font-size:1.8rem; }
+  .sch { border:1px solid var(--bd); background:var(--bg); border-radius:12px; padding:12px; margin-bottom:10px; display:grid; grid-template-columns:auto 1fr auto; gap:6px 14px; align-items:center; }
+  .sch.off { opacity:.55; }
+  .sch .time { font-size:1.7rem; font-weight:700; letter-spacing:-.5px; font-variant-numeric:tabular-nums; }
+  .sch .pos { font-weight:600; word-break:break-word; }
+  .sch .days { grid-column:1 / -1; display:flex; gap:5px; flex-wrap:wrap; }
+  .sch .acts { grid-column:1 / -1; display:flex; gap:8px; flex-wrap:wrap; }
+  .day { width:34px; height:34px; border-radius:50%; border:1px solid var(--bd); display:inline-flex; align-items:center; justify-content:center; font-size:.78rem; color:var(--mut); }
+  .day.on { background:var(--ac); color:var(--ac-fg); border-color:var(--ac); font-weight:600; }
+  button.day { min-height:0; padding:0; background:var(--bg); } button.day.on { background:var(--ac); color:var(--ac-fg); }
+  .sw { position:relative; width:52px; height:30px; flex:none; padding:0; min-height:0; border-radius:999px; background:var(--track); border:1px solid var(--bd); }
+  .sw::after { content:""; position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:50%; background:#fff; box-shadow:0 1px 3px #0005; transition:left .15s; }
+  .sw[aria-checked="true"] { background:var(--ok); border-color:var(--ok); }
+  .sw[aria-checked="true"]::after { left:25px; }
+  .pgrid { display:flex; gap:8px; flex-wrap:wrap; }
+  .pc { color:var(--fg); }
+  .pc[aria-pressed="true"] { border-color:var(--ac); background:var(--info); font-weight:600; }
+  .pc .n { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%; background:var(--ac); color:var(--ac-fg); font-size:.72rem; }
+  .chipbtn { border-radius:999px; min-height:38px; padding:2px 14px; }
+  .chipbtn[aria-pressed="true"] { background:var(--ac); color:var(--ac-fg); border-color:var(--ac); font-weight:600; }
+  .ag-bar { height:8px; border-radius:999px; background:var(--track); overflow:hidden; margin-top:8px; }
+  .ag-bar i { display:block; height:100%; background:var(--ac); width:0; transition:width .5s linear; }
+  ul.hist { list-style:none; margin:0; padding:0; }
+  ul.hist li { display:flex; gap:10px; align-items:center; padding:8px 0; border-bottom:1px solid var(--bd); font-size:.92rem; flex-wrap:wrap; }
+  ul.hist li:last-child { border-bottom:0; }
+  .tag { font-size:.75rem; padding:1px 8px; border-radius:999px; border:1px solid currentColor; color:var(--mut); }
+  .tag.ok { color:var(--ok); } .tag.bad { color:var(--bad); }
+  .ag-in { width:100%; font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--bd); border-radius:10px; padding:10px 12px; min-height:44px; }
+  input[type=time], input[type=number] { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--bd); border-radius:10px; min-height:44px; padding:6px 12px; }
+  .saved { color:var(--ok); font-size:.82rem; margin-left:8px; opacity:0; transition:opacity .3s; }
+  .saved.show { opacity:1; }
   /* ===== Desktop / widescreen (>= 1000px): aproveita as laterais. Celular (< 1000px) não é afetado. ===== */
   @media (min-width:1000px) {
     main { max-width:1560px; padding:0 24px 24px; }
@@ -119,6 +171,11 @@
     #tab-live > .panel, #tab-rec > .panel { margin-bottom:0; }
     #zoom-seg button { white-space:nowrap; flex:0 0 auto; }
     #acc-form { max-width:460px; }
+    #tab-auto:not([hidden]) { display:block; }
+    #ag-stack.sched { display:grid; grid-template-columns:minmax(0,1fr) 380px; grid-template-areas:"next form" "list form" "hist form"; align-items:start; }
+    #ag-stack.sched #ag-form { grid-area:form; } #ag-stack.sched #ag-next { grid-area:next; } #ag-stack.sched #ag-list { grid-area:list; } #ag-stack.sched #ag-hist { grid-area:hist; }
+    #ag-stack.loop { display:grid; grid-template-columns:minmax(0,1fr) 380px; grid-template-areas:"next cfg" "hist cfg"; align-items:start; }
+    #ag-stack.loop #ag-next { grid-area:next; } #ag-stack.loop #ag-loopcfg { grid-area:cfg; } #ag-stack.loop #ag-hist { grid-area:hist; }
     /* Gravações: vídeo à esquerda; data, informações e anterior/próximo à direita; linha do tempo embaixo, em largura total */
     #tab-rec:not([hidden]) { display:flex; flex-direction:column; gap:12px; }
     /* coluna da direita: uma pilha só, tudo na largura total, em ordem: data > mais recente > info > anterior/próximo > baixar */
@@ -146,6 +203,7 @@
   <nav class="tabs" id="tabs" role="tablist">
     <button class="tab" data-tab="live" role="tab">Ao vivo</button>
     <button class="tab" data-tab="rec" role="tab">Gravações</button>
+    <button class="tab" data-tab="auto" role="tab">Agenda</button>
     <button class="tab" data-tab="sys" role="tab">Sistema</button>
   </nav>
 
@@ -228,6 +286,98 @@
     </div>
 
     <details class="panel"><summary>Arquivos do dia</summary><ul class="files" id="filelist"></ul></details>
+  </section>
+
+  <!-- ============ AGENDA (movimentação automática) ============ -->
+  <section id="tab-auto" hidden>
+    <div class="panel">
+      <label class="fl" for="ag-mode" style="margin-top:0">Movimentação automática <span class="saved" id="ag-saved">✓ salvo</span></label>
+      <select id="ag-mode">
+        <option value="off">Desligado</option>
+        <option value="sched">Movimentação agendada</option>
+        <option value="loop">Movimentação em loop</option>
+      </select>
+      <div class="mut" id="ag-help" style="margin-top:8px"></div>
+      <div id="ag-msg"></div>
+    </div>
+
+    <div id="ag-stack" class="off">
+      <div class="panel" id="ag-form" data-for="sched" hidden>
+        <h3 id="ag-form-title">Nova programação</h3>
+        <label class="fl" for="ag-time">Horário</label>
+        <input type="time" id="ag-time" value="03:00" style="width:100%;font-size:1.4rem">
+        <label class="fl">Mover para a posição</label>
+        <div class="pgrid" id="ag-pos"></div>
+        <label class="fl">Repetir em</label>
+        <div class="row" id="ag-days" style="gap:5px"></div>
+        <div class="row" style="margin-top:8px">
+          <button class="ghost" data-dpreset="all">Todos os dias</button>
+          <button class="ghost" data-dpreset="week">Seg–Sex</button>
+          <button class="ghost" data-dpreset="wk">Fim de semana</button>
+        </div>
+        <label class="fl" for="ag-name">Nome (opcional)</label>
+        <input class="ag-in" id="ag-name" maxlength="40" placeholder="ex.: Visão noturna da garagem" autocomplete="off">
+        <div class="row" style="margin-top:14px">
+          <button class="primary grow" id="ag-add">＋ Adicionar à agenda</button>
+          <button id="ag-cancel" hidden>Cancelar</button>
+        </div>
+      </div>
+
+      <div class="panel" id="ag-loopcfg" data-for="loop" hidden>
+        <h3>Configurar loop</h3>
+        <label class="fl">Trocar de posição a cada</label>
+        <div class="row">
+          <input type="number" id="ag-sec" min="10" max="86400" value="30" inputmode="numeric" style="width:110px;font-size:1.2rem">
+          <span class="mut">segundos (mínimo 10)</span>
+        </div>
+        <div class="row" style="margin-top:8px" id="ag-quick">
+          <button class="chipbtn" data-s="10">10 s</button><button class="chipbtn" data-s="30">30 s</button>
+          <button class="chipbtn" data-s="60">1 min</button><button class="chipbtn" data-s="300">5 min</button>
+          <button class="chipbtn" data-s="900">15 min</button>
+        </div>
+        <label class="fl">Posições no loop <span class="mut">(a ordem do toque é a ordem do giro)</span></label>
+        <div class="pgrid" id="ag-lpos"></div>
+        <label class="fl">Só funcionar neste período (opcional)</label>
+        <div class="row">
+          <button class="sw" id="ag-win" role="switch" aria-checked="false" aria-label="Limitar a um período"></button>
+          <span class="mut" id="ag-win-txt">Sempre, 24 h</span>
+        </div>
+        <div class="row" id="ag-win-box" style="margin-top:8px" hidden>
+          <input type="time" id="ag-from" value="22:00"> <span class="mut">até</span> <input type="time" id="ag-to" value="06:00">
+        </div>
+        <div class="row" style="margin-top:14px"><button class="primary grow" id="ag-toggle">▶ Iniciar loop</button></div>
+      </div>
+
+      <div class="panel" id="ag-next" data-for="sched loop" hidden>
+        <div class="ag-next">
+          <div class="ico" id="ag-ico">🕒</div>
+          <div class="grow">
+            <div class="mut" id="ag-next-label">Próxima movimentação</div>
+            <div class="big" id="ag-next-big">—</div>
+            <div class="mut" id="ag-next-sub"></div>
+            <div class="ag-bar" id="ag-bar" hidden><i id="ag-fill"></i></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" id="ag-list" data-for="sched" hidden>
+        <div class="row between" style="margin-bottom:10px"><h3 style="margin:0">Programações</h3><span class="mut" id="ag-count"></span></div>
+        <div id="ag-items"></div>
+        <div id="ag-empty" class="mut" hidden>Nenhuma programação ainda. Crie a primeira acima.</div>
+      </div>
+
+      <div class="panel" id="ag-hist" data-for="sched loop" hidden>
+        <h3>Últimas execuções</h3>
+        <ul class="hist" id="ag-hlist"></ul>
+        <div id="ag-hempty" class="mut" hidden>Ainda não houve nenhuma execução.</div>
+      </div>
+
+      <div class="panel" id="ag-off" data-for="off" hidden>
+        <div class="ag-next"><div class="ico">⏸️</div>
+          <div class="grow"><b>Movimentação automática desligada</b>
+          <div class="mut">A câmera só se move quando você usa os controles na aba Ao vivo. Suas programações e o loop ficam guardados.</div></div></div>
+      </div>
+    </div>
   </section>
 
   <!-- ============ SISTEMA ============ -->
@@ -316,7 +466,7 @@ const hevcFile = () => !!document.createElement('video').canPlayType('video/mp4;
 let last = null;   // último /api/status
 
 /* =============================== ABAS =============================== */
-const TABS = ['live', 'rec', 'sys'];
+const TABS = ['live', 'rec', 'auto', 'sys'];
 function showTab(name) {
   if (!TABS.includes(name)) name = 'live';
   TABS.forEach((t) => { $('tab-' + t).hidden = t !== name; });
@@ -326,6 +476,7 @@ function showTab(name) {
   if (name !== 'rec') $('rv').pause();     // saiu de Gravações: pausa o vídeo (mantém o ponto onde parou)
   if (name === 'live') loadPresets();
   if (name === 'rec') refreshRec();
+  if (name === 'auto') loadAuto();
   if (name === 'sys') loadAccount();
 }
 document.querySelectorAll('.tab').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
@@ -695,6 +846,187 @@ $('btn-savepos').onclick = () => {
   const name = (prompt('Nome para a posição atual da câmera:') || '').trim();
   if (!name) return;
   ptzSend({ action: 'setpreset', name }).then(() => { toast('Posição salva'); loadPresets(); }).catch(() => {});
+};
+
+/* =============================== AGENDA (movimentação automática) =============================== */
+// O servidor (serviço camera) guarda o estado e executa; esta aba só mostra e edita. Nada fica no navegador.
+const AG_DAYS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'], AG_DAYN = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const AG_HELP = { off: 'A câmera não se move sozinha.',
+  sched: 'Em horários marcados a câmera vai para a posição escolhida (ex.: 03:00 → Posição 1).',
+  loop: 'A câmera passa pelas posições escolhidas, uma após a outra, a cada X segundos.' };
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let AG = null, agAt = 0, agPresets = [], agPresetsOk = true;
+let agEdit = null, agPos = null, agDays = new Set([0, 1, 2, 3, 4, 5, 6]);
+let agLoopSel = [], agLoopSec = 30, agLoopWin = { on: false, from: '22:00', to: '06:00' }, agLoopDirty = false, agSaveT = null;
+
+const agName = (tok) => { const p = agPresets.find((x) => x.token === tok); return p ? p.name : (agPresetsOk ? '(posição removida)' : tok); };
+const agMsg = (t, cls = 'err') => { $('ag-msg').innerHTML = t ? `<div class="box ${cls}">${esc(t)}</div>` : ''; };
+function agSavedFlash() { const s = $('ag-saved'); s.classList.add('show'); clearTimeout(agSavedFlash.t); agSavedFlash.t = setTimeout(() => s.classList.remove('show'), 1800); }
+const agDaysTxt = (d) => d.length === 7 ? 'Todos os dias' : d.join() === '1,2,3,4,5' ? 'Segunda a sexta' : d.join() === '0,6' ? 'Fim de semana' : d.map((i) => AG_DAYN[i]).join(', ');
+function agWhen(ts) {                       // hora do Pi (o servidor manda o fuso dele)
+  const o = AG ? AG.tz : 0, d = new Date((ts + o) * 1000), n = new Date(((AG ? AG.now : ts) + o) * 1000);
+  const day = (x) => Math.floor(x.getTime() / DAY), hm = `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
+  const diff = day(n) - day(d);
+  return (diff === 0 ? 'Hoje ' : diff === 1 ? 'Ontem ' : `${pad2(d.getUTCDate())}/${pad2(d.getUTCMonth() + 1)} `) + hm;
+}
+function agDur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 90) return sec + ' s';
+  const m = Math.round(sec / 60); if (m < 60) return m + ' min';
+  const h = Math.floor(m / 60), r = m % 60; return h + ' h' + (r ? ' ' + r + ' min' : '');
+}
+
+async function agCall(body, okMsg) {
+  try {
+    const r = await post('api/cam/auto', body);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.ok === false) { toast(j.error || 'Não foi possível salvar (' + r.status + ').', 4500); return false; }
+    AG = j; agAt = Date.now(); agSyncLoopFromServer(true); agRender();
+    if (okMsg) toast(okMsg);
+    return true;
+  } catch (e) { toast('Sem resposta do servidor.'); return false; }
+}
+async function loadAuto(poll) {          // poll=true: só o estado (as posições salvas exigem falar com a câmera)
+  try {
+    const [a, p] = await Promise.all([api('api/cam/auto').then((r) => r.json()),
+      poll ? null : api('api/cam/ptz').then((r) => r.json()).catch(() => ({ ok: false, presets: [] }))]);
+    if (p) { agPresetsOk = p.ok !== false; if (agPresetsOk) agPresets = p.presets || []; }
+    AG = a; agAt = Date.now(); agSyncLoopFromServer(false); agRender();
+  } catch (e) { /* 401 já redireciona */ if (e.message !== '401') agMsg('Sem resposta do servidor da câmera.'); }
+}
+function agSyncLoopFromServer(force) {      // não sobrescreve o que o usuário está digitando
+  if (!AG || (agLoopDirty && !force)) return;
+  const l = AG.loop; agLoopSel = l.positions.slice(); agLoopSec = l.seconds; agLoopWin = { on: l.win_on, from: l.win_from, to: l.win_to }; agLoopDirty = false;
+}
+
+function agRender() {
+  if (!AG) return;
+  const m = AG.mode;
+  if (document.activeElement !== $('ag-mode')) $('ag-mode').value = m;
+  $('ag-help').textContent = AG_HELP[m];
+  $('ag-stack').className = m;
+  document.querySelectorAll('#ag-stack > [data-for]').forEach((p) => { p.hidden = !p.dataset.for.split(' ').includes(m); });
+  agMsg(agPresetsOk ? '' : 'Não consegui ler as posições salvas da câmera agora (câmera fora do ar?). A agenda continua valendo.', 'warn');
+  agRenderForm(); agRenderLoop(); agRenderList(); agRenderNext(); agRenderHist();
+}
+function agRenderForm() {
+  const box = $('ag-pos');
+  if (!agPresets.length) { box.innerHTML = '<span class="mut">Nenhuma posição salva. Salve posições na aba Ao vivo.</span>'; $('ag-add').disabled = true; return; }
+  $('ag-add').disabled = false;
+  if (!agPos || !agPresets.some((p) => p.token === agPos)) agPos = agPresets[0].token;
+  box.innerHTML = agPresets.map((p) => `<button class="pc" data-t="${esc(p.token)}" aria-pressed="${p.token === agPos}">${esc(p.name)}</button>`).join('');
+  $('ag-days').innerHTML = AG_DAYS.map((l, i) => `<button class="day ${agDays.has(i) ? 'on' : ''}" data-d="${i}" title="${AG_DAYN[i]}" aria-pressed="${agDays.has(i)}">${l}</button>`).join('');
+}
+function agRenderList() {
+  const items = AG.schedules.slice().sort((a, b) => a.time.localeCompare(b.time));
+  $('ag-items').innerHTML = items.map((s) => `
+    <div class="sch ${s.on ? '' : 'off'}" data-id="${esc(s.id)}">
+      <div class="time">${s.time}</div>
+      <div><div class="pos">→ ${esc(agName(s.token))}</div><div class="mut">${s.name ? esc(s.name) + ' · ' : ''}${agDaysTxt(s.days)}</div></div>
+      <button class="sw" role="switch" aria-checked="${s.on}" data-act="toggle" aria-label="Ativar ou desativar"></button>
+      <div class="days">${AG_DAYS.map((l, i) => `<span class="day ${s.days.includes(i) ? 'on' : ''}" title="${AG_DAYN[i]}">${l}</span>`).join('')}</div>
+      <div class="acts"><button class="ghost" data-act="test">▶ Testar agora</button><button class="ghost" data-act="edit">Editar</button><button class="ghost" data-act="del" style="color:var(--bad);border-color:var(--bad)">Apagar</button></div>
+    </div>`).join('');
+  $('ag-empty').hidden = items.length > 0;
+  $('ag-count').textContent = `${AG.schedules.filter((s) => s.on).length} ativa(s) de ${AG.schedules.length}`;
+}
+function agRenderLoop() {
+  $('ag-lpos').innerHTML = agPresets.length ? agPresets.map((p) => { const i = agLoopSel.indexOf(p.token);
+    return `<button class="pc" data-t="${esc(p.token)}" aria-pressed="${i >= 0}">${i >= 0 ? `<span class="n">${i + 1}</span> ` : ''}${esc(p.name)}</button>`; }).join('')
+    : '<span class="mut">Nenhuma posição salva. Salve posições na aba Ao vivo.</span>';
+  document.querySelectorAll('#ag-quick button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.s === agLoopSec)));
+  if (document.activeElement !== $('ag-sec')) $('ag-sec').value = agLoopSec;
+  $('ag-win').setAttribute('aria-checked', agLoopWin.on); $('ag-win-box').hidden = !agLoopWin.on;
+  $('ag-win-txt').textContent = agLoopWin.on ? 'Só dentro do período abaixo' : 'Sempre, 24 h';
+  if (document.activeElement !== $('ag-from')) $('ag-from').value = agLoopWin.from;
+  if (document.activeElement !== $('ag-to')) $('ag-to').value = agLoopWin.to;
+  const on = AG.loop.running;
+  $('ag-toggle').textContent = on ? '■ Parar loop' : '▶ Iniciar loop';
+  $('ag-toggle').classList.toggle('primary', !on);
+  $('ag-toggle').style.cssText = on ? 'color:var(--bad);border-color:var(--bad)' : '';
+}
+function agRenderNext() {                   // chamado a cada segundo (contagem regressiva local entre as consultas ao servidor)
+  if (!AG) return;
+  const el = (Date.now() - agAt) / 1000, m = AG.mode;
+  $('ag-ico').textContent = m === 'loop' ? '🔄' : '🕒';
+  $('ag-next-label').textContent = m === 'loop' ? 'Loop' : 'Próxima movimentação';
+  $('ag-bar').hidden = m !== 'loop';
+  if (m === 'loop') {
+    const l = AG.loop;
+    if (l.running && !l.in_window) { $('ag-next-big').textContent = 'Fora do período'; $('ag-next-sub').textContent = `Funciona das ${l.win_from} às ${l.win_to}.`; $('ag-fill').style.width = '0'; return; }
+    if (l.running) {
+      const left = Math.max(0, Math.round(l.next_in - el));
+      $('ag-next-big').textContent = l.current ? `Agora: ${agName(l.current)}` : 'Iniciando…';
+      $('ag-next-sub').textContent = AG.paused_manual ? 'Pausado por uso manual dos controles' : `próxima troca em ${left} s`;
+      $('ag-fill').style.width = Math.min(100, 100 * (l.seconds - left) / l.seconds) + '%';
+    } else { $('ag-next-big').textContent = 'Loop parado'; $('ag-next-sub').textContent = 'Escolha o intervalo e as posições e toque em Iniciar.'; $('ag-fill').style.width = '0'; }
+    return;
+  }
+  const n = AG.next;
+  if (n) { $('ag-next-big').textContent = `${n.time} → ${agName(n.token)}`; $('ag-next-sub').textContent = 'em ' + agDur(n.in - el); }
+  else { $('ag-next-big').textContent = 'Nada agendado'; $('ag-next-sub').textContent = 'Ative ou crie uma programação.'; }
+}
+function agRenderHist() {
+  const SRC = { sched: 'agenda', loop: 'loop', manual: 'manual' };
+  $('ag-hlist').innerHTML = AG.history.map((h) => `<li><span class="grow">${agWhen(h.ts)} → ${esc(h.name || h.token)} <span class="mut">· ${SRC[h.src] || h.src}</span>${h.err ? `<br><span class="mut">${esc(h.err)}</span>` : ''}</span>
+    <span class="tag ${h.ok ? 'ok' : 'bad'}">${h.ok ? 'concluído' : 'falhou'}</span></li>`).join('');
+  $('ag-hempty').hidden = AG.history.length > 0;
+}
+setInterval(() => { if (!$('tab-auto').hidden && !document.hidden) agRenderNext(); }, 1000);
+setInterval(() => { if (!$('tab-auto').hidden && !document.hidden) loadAuto(true); }, 5000);
+
+$('ag-mode').onchange = async () => {
+  const want = $('ag-mode').value;
+  if (await agCall({ action: 'set_mode', mode: want })) agSavedFlash(); else { $('ag-mode').value = AG ? AG.mode : 'off'; }
+};
+$('ag-pos').onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) { agPos = b.dataset.t; agRenderForm(); } };
+$('ag-days').onclick = (e) => { const b = e.target.closest('[data-d]'); if (!b) return; const i = +b.dataset.d; agDays.has(i) ? agDays.delete(i) : agDays.add(i); agRenderForm(); };
+document.querySelectorAll('[data-dpreset]').forEach((b) => (b.onclick = () => { agDays = new Set({ all: [0, 1, 2, 3, 4, 5, 6], week: [1, 2, 3, 4, 5], wk: [0, 6] }[b.dataset.dpreset]); agRenderForm(); }));
+function agResetForm() {
+  agEdit = null; $('ag-form-title').textContent = 'Nova programação'; $('ag-add').textContent = '＋ Adicionar à agenda'; $('ag-cancel').hidden = true;
+  $('ag-time').value = '03:00'; $('ag-name').value = ''; agDays = new Set([0, 1, 2, 3, 4, 5, 6]); agRenderForm();
+}
+$('ag-cancel').onclick = agResetForm;
+$('ag-add').onclick = async () => {
+  if (!$('ag-time').value) return toast('Escolha o horário.');
+  if (!agDays.size) return toast('Escolha pelo menos um dia.');
+  const body = { action: 'save_schedule', time: $('ag-time').value, token: agPos, days: [...agDays].sort(), name: $('ag-name').value.trim() };
+  if (agEdit) body.id = agEdit;
+  if (await agCall(body, agEdit ? 'Programação atualizada.' : `Agendado: ${body.time} → ${agName(agPos)}.`)) agResetForm();
+};
+$('ag-items').onclick = async (e) => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const s = AG.schedules.find((x) => x.id === b.closest('.sch').dataset.id); if (!s) return;
+  if (b.dataset.act === 'toggle') agCall({ action: 'toggle_schedule', id: s.id, on: !s.on });
+  else if (b.dataset.act === 'test') { toast(`Movendo a câmera para “${agName(s.token)}”…`); agCall({ action: 'test', token: s.token }); }
+  else if (b.dataset.act === 'del') { if (await askConfirm('Apagar programação?', `A programação das ${s.time} será removida.`, 'Apagar')) agCall({ action: 'delete_schedule', id: s.id }, 'Programação apagada.'); }
+  else if (b.dataset.act === 'edit') {
+    agEdit = s.id; agPos = s.token; agDays = new Set(s.days);
+    $('ag-form-title').textContent = 'Editar programação'; $('ag-add').textContent = 'Salvar alterações'; $('ag-cancel').hidden = false;
+    $('ag-time').value = s.time; $('ag-name').value = s.name; agRenderForm(); $('ag-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+};
+
+// loop: toda mudança é salva sozinha (com pequeno atraso para o campo numérico)
+function agSaveLoop(now) {
+  agLoopDirty = true; agRenderLoop(); clearTimeout(agSaveT);
+  const go = async () => {
+    const ok = await agCall({ action: 'loop_config', seconds: agLoopSec, positions: agLoopSel, win_on: agLoopWin.on, win_from: agLoopWin.from, win_to: agLoopWin.to });
+    agLoopDirty = false; if (ok) agSavedFlash(); else agSyncLoopFromServer(true), agRender();
+  };
+  if (now) go(); else agSaveT = setTimeout(go, 700);
+}
+const agSetSec = (v, now) => { agLoopSec = Math.max(10, Math.min(86400, Math.round(+v) || 30)); agSaveLoop(now); };
+$('ag-quick').onclick = (e) => { const b = e.target.closest('[data-s]'); if (b) agSetSec(b.dataset.s, true); };
+$('ag-sec').oninput = (e) => { if (e.target.value !== '') { agLoopSec = Math.max(1, Math.round(+e.target.value) || 30); agLoopDirty = true; clearTimeout(agSaveT); agSaveT = setTimeout(() => agSetSec(agLoopSec, true), 900); } };
+$('ag-sec').onchange = (e) => agSetSec(e.target.value, true);
+$('ag-lpos').onclick = (e) => { const b = e.target.closest('[data-t]'); if (!b) return; const i = agLoopSel.indexOf(b.dataset.t); i >= 0 ? agLoopSel.splice(i, 1) : agLoopSel.push(b.dataset.t); agSaveLoop(true); };
+$('ag-win').onclick = () => { agLoopWin.on = !agLoopWin.on; agSaveLoop(true); };
+$('ag-from').onchange = (e) => { if (e.target.value) { agLoopWin.from = e.target.value; agSaveLoop(true); } };
+$('ag-to').onchange = (e) => { if (e.target.value) { agLoopWin.to = e.target.value; agSaveLoop(true); } };
+$('ag-toggle').onclick = async () => {
+  if (agLoopDirty) { clearTimeout(agSaveT); await agCall({ action: 'loop_config', seconds: agLoopSec, positions: agLoopSel, win_on: agLoopWin.on, win_from: agLoopWin.from, win_to: agLoopWin.to }); agLoopDirty = false; }
+  agCall({ action: 'loop_toggle', running: !AG.loop.running }, AG.loop.running ? 'Loop parado.' : 'Loop iniciado.');
 };
 
 /* =============================== GRAVAÇÕES: TIMELINE =============================== */
