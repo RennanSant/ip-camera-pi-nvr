@@ -35,11 +35,13 @@ USER_RE = re.compile(r"^[A-Za-z0-9._@-]{3,32}$")
 MIN_PW, MAX_PW = 10, 200
 
 COOKIE = "nvr_session"
-SESSION_TTL = 7 * 86400
+SESSION_TTL = 12 * 3600          # sem "Manter conectado": cookie de sessão (some ao fechar o navegador) + 12 h no servidor
+REMEMBER_TTL = 30 * 86400        # com "Manter conectado": cookie persistente de 30 dias
+SESSIONS_FILE = os.environ.get("SESSIONS_FILE", "/auth/sessions.json")   # sobrevive a reinício/deploy (só guarda o hash do token)
 MAX_SESSIONS = 20
 FAIL_LIMIT, FAIL_WINDOW, LOCK_SECONDS = 5, 600, 600   # 5 erros em 10 min -> bloqueia 10 min
 
-sessions = {}      # token -> (usuário, expira)
+sessions = {}      # sha256(token) -> (usuário, expira)
 fails = {}         # ip -> [contagem, início da janela, bloqueado até]
 state_lock = threading.Lock()
 hash_lock = threading.Lock()   # scrypt usa ~16 MB: um por vez
@@ -268,7 +270,33 @@ def verify_password(user, password):
     return bool(rec) and hmac.compare_digest(h.hex(), rec["hash"])
 
 
-def new_session(user):
+def skey(token):
+    """Chave da sessão = hash do token: o arquivo em disco nunca guarda o token que vale como senha."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def save_sessions():
+    """Chamar com state_lock. Falha de gravação não derruba o login (a sessão só não sobrevive a reinício)."""
+    try:
+        write_json_private(SESSIONS_FILE, {k: [u, e] for k, (u, e) in sessions.items()})
+    except OSError as e:
+        print(f"sessões: não consegui gravar {SESSIONS_FILE}: {e}", flush=True)
+
+
+def load_sessions():
+    try:
+        with open(SESSIONS_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return
+    now = time.time()
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str) and isinstance(v[1], (int, float)) and v[1] > now:
+                sessions[k] = (v[0], v[1])
+
+
+def new_session(user, remember=True):
     now = time.time()
     with state_lock:
         for t in [t for t, (_, exp) in sessions.items() if exp < now]:
@@ -276,7 +304,8 @@ def new_session(user):
         while len(sessions) >= MAX_SESSIONS:
             del sessions[min(sessions, key=lambda k: sessions[k][1])]
         token = secrets.token_urlsafe(32)
-        sessions[token] = (user, now + SESSION_TTL)
+        sessions[skey(token)] = (user, now + (REMEMBER_TTL if remember else SESSION_TTL))
+        save_sessions()
     return token
 
 
@@ -291,11 +320,12 @@ def session_user(headers):
     m = c.get(COOKIE)
     if not m:
         return None
+    k = skey(m.value)
     with state_lock:
-        s = sessions.get(m.value)
+        s = sessions.get(k)
         if s and s[1] > time.time():
             return s[0]
-        sessions.pop(m.value, None)
+        sessions.pop(k, None)
     return None
 
 
@@ -394,9 +424,12 @@ def update_account(token, old_user, new_user, record):
     users[new_user] = record
     write_json_private(USERS_FILE, users)
     with state_lock:
-        exp = sessions[token][1] if token in sessions else time.time() + SESSION_TTL
+        k = skey(token) if token else None
+        exp = sessions[k][1] if k in sessions else time.time() + SESSION_TTL
         sessions.clear()
-        sessions[token] = (new_user, exp)
+        if k:
+            sessions[k] = (new_user, exp)
+        save_sessions()
 
 
 # ---------- HTTP ----------
@@ -433,8 +466,10 @@ class Handler(BaseHTTPRequestHandler):
         return not (origin and urlparse(origin).netloc != self.headers.get("Host"))
 
     def _cookie(self, value, max_age):
+        """max_age=None -> cookie de sessão (sem Max-Age): o navegador apaga ao fechar."""
         secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
-        return f"{COOKIE}={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age}{secure}"
+        age = "" if max_age is None else f"; Max-Age={max_age}"
+        return f"{COOKIE}={value}; HttpOnly; SameSite=Strict; Path=/{age}{secure}"
 
     def do_GET(self):
         path = urlparse(self.path).path
@@ -484,7 +519,8 @@ class Handler(BaseHTTPRequestHandler):
                 m = None
             if m:
                 with state_lock:
-                    sessions.pop(m.value, None)
+                    sessions.pop(skey(m.value), None)
+                    save_sessions()
             return self._send(200, {"ok": True}, {"Set-Cookie": self._cookie("", 0)})
 
         if not session_user(self.headers):
@@ -541,7 +577,7 @@ class Handler(BaseHTTPRequestHandler):
             setup["code"] = None
         print(f"setup concluído: usuário={user!r} modo={mode} ip={ip}", flush=True)
         token = new_session(user)
-        self._send(200, {"ok": True}, {"Set-Cookie": self._cookie(token, SESSION_TTL)})
+        self._send(200, {"ok": True}, {"Set-Cookie": self._cookie(token, REMEMBER_TTL)})
 
     def _account(self, data):
         ip, old = self._ip(), session_user(self.headers)
@@ -590,9 +626,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": "bad request"})
         if verify_password(user, pw):
             clear_fails(ip)
-            token = new_session(user)
-            print(f"login ok user={user[:64]!r} ip={ip}", flush=True)
-            return self._send(200, {"ok": True}, {"Set-Cookie": self._cookie(token, SESSION_TTL)})
+            remember = data.get("remember") is True
+            token = new_session(user, remember)
+            print(f"login ok user={user[:64]!r} ip={ip} manter={'sim' if remember else 'não'}", flush=True)
+            return self._send(200, {"ok": True},
+                              {"Set-Cookie": self._cookie(token, REMEMBER_TTL if remember else None)})
         print(f"login FALHOU user={user[:64]!r} ip={ip}", flush=True)
         register_fail(ip)
         time.sleep(1)   # freia ataques de força bruta
@@ -626,4 +664,5 @@ def startup():
 
 if __name__ == "__main__":
     startup()
+    load_sessions()
     ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "9000"))), Handler).serve_forever()

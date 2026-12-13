@@ -26,6 +26,8 @@
   button.sec { background:transparent; color:var(--ac); border:1px solid var(--bd); }
   button:disabled { opacity:.5; cursor:wait; }
   .btns { display:flex; gap:10px; } .btns button { flex:1; }
+  .keep { display:flex; gap:8px; align-items:center; margin-top:14px; font-size:.9rem; color:var(--mut); cursor:pointer; }
+  .keep input { width:18px; height:18px; margin:0; }
   .err { margin-top:12px; padding:8px 10px; border-radius:8px; background:var(--err); display:none; }
   .opt { display:flex; gap:10px; align-items:flex-start; border:1px solid var(--bd); border-radius:10px; padding:10px 12px; margin:8px 0; cursor:pointer; }
   .opt:has(input:checked) { border-color:var(--ac); background:var(--sel); }
@@ -41,6 +43,7 @@
   <input id="user" name="user" type="text" autocomplete="username" autocapitalize="none" required>
   <label class="f" for="pw">Senha</label>
   <input id="pw" name="password" type="password" autocomplete="current-password" required>
+  <label class="keep"><input id="remember" name="remember" type="checkbox" checked> Manter conectado neste aparelho</label>
   <button id="go" type="submit">Entrar</button>
   <div id="err" class="err" role="alert"></div>
 </form>
@@ -89,7 +92,7 @@ f.onsubmit = async (e) => {
   e.preventDefault(); err.style.display = 'none'; go.disabled = true;
   try {
     const r = await fetch('api/login', { method: 'POST', headers: HDR,
-      body: JSON.stringify({ user: f.user.value, password: f.password.value }) });
+      body: JSON.stringify({ user: f.user.value, password: f.password.value, remember: $('remember').checked }) });
     if (r.ok) { location.replace('/'); return; }
     const j = await r.json().catch(() => ({}));
     err.textContent = r.status === 429
