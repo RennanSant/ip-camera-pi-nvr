@@ -2,8 +2,8 @@
 
 Grava uma câmera IP (RTSP, H.265) **sem recodificar** (`ffmpeg -c copy`) num disco, pendrive, cartão ou pasta do
 seu servidor (feito para um Raspberry Pi 3B+), mantém as últimas 72 h e serve uma página web local com:
-ao vivo (H.265 direto ou H.264 sob demanda), movimento da câmera (PTZ/ONVIF), linha do tempo das gravações,
-informações do armazenamento e login. Tudo em containers, sem banco de dados (só arquivos JSON).
+ao vivo (H.265 direto ou H.264 sob demanda), movimento da câmera (PTZ/ONVIF) com agenda e loop, linha do tempo das
+gravações, informações do armazenamento e login. Tudo em containers, sem banco de dados (só arquivos JSON).
 
 **Câmera testada:** ICSee X3-WQ-B (H.265, RTSP, PTZ por ONVIF na porta 8899). Deve funcionar com outras câmeras IP
 que entreguem RTSP e, para o movimento, ONVIF; o que muda de modelo para modelo é a URL RTSP (`RTSP_URL`), a porta
@@ -19,19 +19,47 @@ Câmera --RTSP--> [recorder]   --mp4 de 10 min--> REC_DIR (HDD, pendrive, cartã
 
 ## Instalação
 
-Requisitos: Docker + Compose; para o modo HDD também `smartmontools` e systemd (Linux).
+Tudo passa por um único script, o `./setup.sh` (rode sem argumentos para ver os comandos):
+
+| Comando | Onde | O que faz |
+|---|---|---|
+| `./setup.sh deploy` | PC | gera os ícones, confere o repositório, faz backup no servidor, envia o código, valida e sobe os containers |
+| `./setup.sh rollback` | PC | volta o servidor ao último backup do deploy |
+| `./setup.sh icons` | PC | gera os ícones PNG/ICO (precisa de Python 3 e `pip install pillow`) |
+| `./setup.sh hooks` | PC | ativa o guardrail do git (veja "Contribuindo") |
+| `./setup.sh host` | servidor | instala a parte do host (SMART e montar/desmontar) |
+| `./setup.sh senha` | servidor | cria ou troca a senha de um usuário do login |
+
+Requisitos no servidor: Docker + Compose (e sudo sem senha para o deploy); para o modo HDD também `smartmontools` e systemd.
 
 1. Copie `.env.example` para `.env` (`chmod 600 .env`) e preencha:
    - `RTSP_URL` (usuário/senha da câmera; evite `& ? #` na senha);
    - **onde gravar**: `MEDIA_ROOT`, `MOUNT_POINT` e `REC_DIR` (veja a próxima seção; há exemplos no arquivo);
    - `PUID`/`PGID` (saída de `id`): precisam poder escrever em `REC_DIR`, `./auth` e `./control`.
 2. Suba: `docker compose up -d --build`
-3. **Só no modo HDD** (para SMART e montar/desmontar): `sudo ./host/install-host.sh` (lê o `.env`; rode de novo se mudar
+3. **Só no modo HDD** (para SMART e montar/desmontar): `./setup.sh host` (lê o `.env`; rode de novo se mudar
    `MOUNT_POINT`/`REC_DIR`/`HDD_UUID`/`DEPENDENTS`).
 4. Abra `http://<ip-do-servidor>:8099`: é o **primeiro acesso** (veja abaixo).
 
-Para enviar o código de um PC para o servidor: copie `.deploy.env.example` para `.deploy.env`, ajuste `PI_HOST` e
-rode `./deploy.sh` (envia o código, atualiza a parte do host e reconstrói os containers; o `.env` nunca é enviado).
+### Enviar o código de um PC para o servidor
+
+Copie `.deploy.env.example` para `.deploy.env`, ajuste `PI_HOST` e rode `./setup.sh deploy`. Ele:
+
+1. gera os ícones que faltarem e confere o repositório (arquivos obrigatórios, sintaxe dos scripts, Python e JSON);
+2. confere o servidor (SSH, Docker, `sudo` sem senha, espaço livre) sem alterar nada;
+3. guarda um backup do código atual em `.deploy-backup/` no servidor (os 5 últimos);
+4. envia o código (o `.env`, a pasta `auth/` e o estado da agenda **nunca** são enviados);
+5. valida no servidor (`docker compose config` e `nginx -t`) **antes** de reiniciar qualquer container; se falhar,
+   restaura os arquivos antigos e para;
+6. sobe os containers e espera ficarem saudáveis; a página de login precisa responder 200.
+
+Opções: `--dry-run` (mostra o que faria, sem enviar nada), `--no-icons`, `--no-host` e nomes de serviço
+(`./setup.sh deploy camera web` mexe só neles, sem recriar o gravador). Se algo der errado depois do envio,
+`./setup.sh rollback` volta ao backup. Um deploy completo recria os containers cuja imagem mudou, e a gravação
+pausa por alguns segundos; use os nomes de serviço para evitar isso.
+
+**Ícones:** os PNG e o `favicon.ico` não ficam no git (binários), mas o deploy os gera sozinho com
+`tools/make-icons.py`. Sem Python/Pillow no PC ele só avisa: o NVR funciona, apenas sem o ícone do iPhone/Android.
 
 ## Onde gravar (adaptável)
 
@@ -67,10 +95,12 @@ A escolha fica em `control/config.json`. Instalações antigas (sem o arquivo) s
   assuma o app, o cadastro exige um **código impresso nos logs**: `docker compose logs controller`
   (formato `XXXX-XXXX`; muda se o controller reiniciar). O assistente pede o código, o usuário, a senha
   (mínimo 10 caracteres) e o modo de armazenamento, e já faz o login.
-- Hash **scrypt** em `auth/users.json` (chmod 600). Sessão por cookie aleatório (`HttpOnly`, `SameSite=Strict`,
-  7 dias, só em memória: reiniciar o controller desloga). 5 senhas erradas do mesmo IP em 10 min bloqueiam por 10 min.
+- Hash **scrypt** em `auth/users.json` (chmod 600). Sessão por cookie aleatório (`HttpOnly`, `SameSite=Strict`). Com
+  "Manter conectado" o cookie dura 30 dias; sem ele, some ao fechar o navegador (12 h no servidor). As sessões ficam em
+  `auth/sessions.json` (só o hash do token), então reiniciar ou atualizar o controller não desloga ninguém.
+  5 senhas erradas do mesmo IP em 10 min bloqueiam por 10 min.
 - **Sistema > Conta**: trocar usuário e/ou senha exige a senha atual. Ao salvar, as outras sessões são derrubadas.
-  O app é de usuário único (o formato do arquivo já aceita vários; `./set-password.sh` cria/troca pelo terminal).
+  O app é de usuário único (o formato do arquivo já aceita vários; `./setup.sh senha` cria/troca pelo terminal).
 - O nginx protege página, `/rec/`, `/live/` e `/api/*` com `auth_request`; o controller também confere a sessão.
 - Os POSTs exigem o header `X-NVR` e rejeitam `Origin` de outro site (anti-CSRF).
 - **Em HTTP puro a senha trafega sem criptografia.** Use VPN (Tailscale/WireGuard) ou HTTPS na frente
@@ -112,7 +142,9 @@ O `ffmpeg` **só roda enquanto alguém assiste** (heartbeat a cada 10 s; sem ele
 
 HLS fMP4 (segmentos de 2 s) num volume tmpfs em RAM. Atraso ~4-5 s. Um modo por vez para todos. Safari/iOS usa HLS
 nativo; os demais usam `hls.js` (vendorizado em `web/hls.min.js`, v1.5.17). O modo H.265 depende de o aparelho
-decodificar H.265 (no Windows, a extensão HEVC ou uma GPU com suporte).
+decodificar H.265 (no Windows, a extensão HEVC ou uma GPU com suporte). Enquanto o ao vivo está aberto a página
+mantém a tela do aparelho acesa (Wake Lock; em HTTP, onde o navegador não oferece essa API, usa um vídeo mudo em loop
+escondido, que funciona no iOS na maioria dos casos; com HTTPS é mais confiável).
 
 ## Movimento (PTZ)
 
@@ -120,6 +152,19 @@ ONVIF na porta 8899 da câmera (mesmo usuário/senha do RTSP). Segurar a seta mo
 (`ContinuousMove` renovado a cada 600 ms; sem renovação por 1,2 s o servidor manda `Stop`). Velocidades lenta/média/rápida,
 zoom e posições salvas (criar, ir, apagar com confirmação). Esta câmera interpreta o pan com o sinal invertido; se a
 sua se comportar normalmente, troque os `data-vec` das setas ◀ ▶ em `web/index.html`.
+
+## Agenda: movimentação automática
+
+Aba **Agenda**, com um seletor de modo salvo no servidor (vale com a página fechada e sobrevive a reinício):
+
+- **Desligado**: a câmera só se move pelos controles manuais.
+- **Agendada**: programações com horário, posição salva e dias da semana (ex.: 03:00 → posição "Porta"). Se a câmera
+  estiver fora do ar no horário, o servidor tenta de novo por 5 min e registra a falha. Criar ou reativar uma
+  programação não dispara um horário que já passou.
+- **Loop**: passa pelas posições escolhidas a cada X segundos (mínimo 10, para não castigar o motor), com período do dia opcional.
+
+Usar os controles manuais pausa o automático por 10 s. O estado fica em `ptzauto/ptz-auto.json` (pasta própria do
+serviço `camera`, com `fsync` e cópia `.bak`); se não houver arquivo legível, o modo volta a **Desligado**.
 
 ## Gravações: linha do tempo
 
@@ -147,7 +192,7 @@ Este repositório vem com um guardrail em `.githooks/` que impede commitar segre
 chaves, IPs, e-mails, `.env`, vídeos). Depois de clonar, ative-o uma vez:
 
 ```
-./.githooks/install.sh
+./setup.sh hooks
 ```
 
 Ele também bloqueia mensagens de commit com coautoria de IA e envios para fora da conta do dono do repositório; se for

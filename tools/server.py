@@ -654,7 +654,7 @@ def startup():
     if need_setup():
         announce_setup_code(force=True)
     elif load_config() is None:
-        # Instalação anterior ao assistente (criada com set-password.sh): era sempre HDD.
+        # Instalação anterior ao assistente (criada com o antigo set-password.sh, hoje ./setup.sh senha): era sempre HDD.
         try:
             write_json_private(CONFIG_FILE, {"mode": "hdd", "created": int(time.time()), "legacy": True})
             print("config.json criado (modo hdd) para uma instalação anterior ao assistente", flush=True)
