@@ -121,15 +121,28 @@ A escolha fica em `control/config.json`. Instalações antigas (sem o arquivo) s
 ### Botões montar/desmontar (modo HDD)
 
 O container da web **não tem privilégio**. Clicar em *Desmontar* cria `control/paused` e `control/request`; o recorder
-solta o disco; `camera-nvr-hd.path` (systemd, host) roda `camera-nvr-hd-ctl` como root, que espera a pausa, para os
-containers de `DEPENDENTS` (outros projetos que usam o mesmo disco, ex.: `samba`), faz `sync` e desmonta.
-*Montar e retomar* monta, confere o marcador, religa os dependentes e remove `paused`. O serviço só aceita as ações
-fixas `on` e `off`. Sem a página: `./hd.sh off` / `./hd.sh on`.
+solta o disco; `camera-nvr-hd.path` (systemd, host) roda `camera-nvr-hd-ctl` como root, que:
+
+1. espera o recorder pausar **e** o cleaner largar o disco (o cleaner interrompe um faststart em andamento ao ver a pausa);
+2. para os containers de `DEPENDENTS` (containers de outros projetos que usam o mesmo disco; eles montam o disco com
+   `rprivate` e, se ficassem rodando, continuariam vendo o disco antigo), faz `sync` e desmonta;
+3. **para o motor do disco** (`hdparm -y`) e só então diz que pode remover. Remover o cabo com o prato girando faz a
+   cabeça estacionar por corte de energia (desgaste). `hdparm` é **opcional** (`sudo apt install hdparm`); sem ele a
+   mensagem manda esperar o disco silenciar. O coletor de SMART usa `smartctl -n standby`, então não acorda um disco parado.
+
+*Montar e retomar* monta, **religa os dependentes na hora** (com ou sem o marcador `.nvr-ok`; só a gravação depende dele),
+reinicia dependentes que já estavam rodando com a visão antiga do disco (subiram antes da montagem, com bind `rprivate`
+cobrindo o disco) e remove `paused`. Falhas ao iniciar um dependente aparecem na mensagem, e o flag fica para nova tentativa.
+
+Detalhes de robustez: o estado em `/run/camera-nvr/state.json` é sempre JSON válido; cada pedido carrega o `boot_id` e um
+pedido esquecido de antes de um reinício é descartado; execuções do `hd-ctl` são serializadas com `flock` (isso vale só
+para o próprio NVR: **não coordena** com controladores de outros projetos que mexam no mesmo disco). O serviço só aceita as
+ações fixas `on` e `off`. Sem a página: `./hd.sh off` / `./hd.sh on`.
 
 Montar/desmontar é feito com `systemctl start/stop <unidade>.mount` (gerada do fstab pelo systemd), **nunca** com
-`mount`/`umount` direto: o NTFS usa um daemon FUSE (`ntfs-3g`) que morreria junto com o serviço `oneshot`, deixando
-um ponto morto. O `hd-ctl.sh` limpa pontos mortos (`umount -l`) e reconfere o disco 2 s depois. O disco precisa ter
-uma entrada no `/etc/fstab` com `noauto` ou normal, para o systemd gerar a unidade.
+`mount`/`umount` direto: sistemas de arquivos FUSE (ex.: ntfs-3g) usam um daemon que morreria junto com o serviço
+`oneshot`, deixando um ponto morto. O `hd-ctl.sh` limpa pontos mortos (`umount -l`) e reconfere o disco 2 s depois. O disco
+precisa ter uma entrada no `/etc/fstab` com `noauto` ou normal, para o systemd gerar a unidade.
 
 ## Ao vivo (sob demanda)
 

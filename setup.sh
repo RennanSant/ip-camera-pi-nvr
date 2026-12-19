@@ -144,10 +144,10 @@ local_checks() {
     [ -f "$f" ] || { warn "arquivo obrigatório ausente: $f"; missing=1; }
   done
   [ "$missing" -eq 0 ] || die "o repositório está incompleto."
-  for f in setup.sh hd.sh tools/*.sh host/*.sh; do
-    # CRLF num .sh quebra no Pi com "$'\r': command not found" (o .gitattributes já força LF no git; aqui pegamos cópias soltas)
+  for f in setup.sh hd.sh tools/*.sh host/*.sh host/*.py host/*.service host/*.path host/*.timer; do
+    # CRLF num .sh/.py/.service (o shebang e o systemd não toleram \r) quebra no Pi com "$'\r': command not found" (o .gitattributes já força LF no git; aqui pegamos cópias soltas)
     if [[ "$(<"$f")" == *$'\r'* ]]; then die "$f tem fim de linha do Windows (CRLF). Converta: sed -i 's/\\r$//' $f"; fi
-    bash -n "$f" || die "erro de sintaxe em $f"
+    case "$f" in *.sh) bash -n "$f" || die "erro de sintaxe em $f" ;; esac
   done
   if py="$(find_python)"; then
     # shellcheck disable=SC2086

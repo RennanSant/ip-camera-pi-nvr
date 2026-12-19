@@ -414,7 +414,7 @@
           <button id="btn-off" class="grow">Desmontar HDD com segurança</button>
           <button id="btn-on" class="grow">Montar HDD e retomar gravação</button>
         </div>
-        <p class="mut" style="margin:8px 0 0">Desmontar também para os serviços listados em DEPENDENTS (.env), como o Samba, por alguns instantes.</p>
+        <p class="mut" style="margin:8px 0 0">Desmontar também para, por alguns instantes, os serviços de outros projetos listados em DEPENDENTS (.env).</p>
       </div>
     </div>
 
@@ -515,7 +515,8 @@ function renderHdd(h) {
   t.className = h.temp_c >= 55 ? 'bad' : '';
   const [txt, cls] = HEALTH[h.health] || HEALTH.unknown;
   he.textContent = txt; he.className = cls;
-  d.textContent = [h.health_detail, h.power_on_hours != null ? h.power_on_hours + ' h ligado' : '', h.stale ? 'dados desatualizados' : '']
+  d.textContent = [h.health_detail, h.power_on_hours != null ? h.power_on_hours + ' h ligado' : '',
+                   h.standby ? 'motor parado (valores da última leitura)' : '', h.stale ? 'dados desatualizados' : '']
     .filter(Boolean).join(' · ');
   renderSpace(h.space, 'Espaço indisponível com o HDD desmontado.');
 }
@@ -576,6 +577,7 @@ function renderStatus(s) {
     if (busy) html = `<div class="box info">${h.state === 'busy' ? h.message : 'Pedido enviado, aguardando o Pi…'}</div>`;
     else if (h.state === 'error') html = `<div class="box err">${h.message}</div>`;
     else if (h.state === 'unmounted' && !s.disk) html = `<div class="box info">${h.message}</div>`;
+    else if (s.disk && s.paused) html = '<div class="box warn">HDD montado, mas a gravação está pausada. Toque em “Montar HDD e retomar gravação”.</div>';
   }
   msg.innerHTML = html;
   $('btn-off').disabled = busy || (!s.disk && s.paused);
