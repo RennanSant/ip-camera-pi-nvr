@@ -375,6 +375,15 @@ def norm_code(s):
     return re.sub(r"[^A-Z0-9]", "", s.upper())
 
 
+def boot_id():
+    """boot_id do kernel (o mesmo no host e dentro do container); vazio se ilegível."""
+    try:
+        with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as f:
+            return f.read().strip()[:64]
+    except OSError:
+        return ""
+
+
 def need_setup():
     return not load_users()
 
@@ -646,7 +655,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(409, {"error": "já existe um pedido em andamento"})
         if action == "off":
             atomic_write(os.path.join(CONTROL, "paused"), "1\n")   # o gravador solta o disco
-        atomic_write(os.path.join(CONTROL, "request"), action + "\n")
+        # linha 2 = boot_id: o host descarta um pedido esquecido de antes de um reinício
+        atomic_write(os.path.join(CONTROL, "request"), action + "\n" + boot_id() + "\n")
         self._send(202, {"accepted": action})
 
 

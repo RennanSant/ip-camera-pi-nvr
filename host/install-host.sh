@@ -35,6 +35,9 @@ echo 'd /run/camera-nvr 0755 root root -' > /etc/tmpfiles.d/camera-nvr.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/camera-nvr.conf
 mkdir -p /var/lib/camera-nvr
 
+# hdparm é OPCIONAL: sem ele o "Desmontar" não para o motor do disco (só avisa para esperar o disco silenciar).
+command -v hdparm >/dev/null 2>&1 || echo "aviso: hdparm não instalado (opcional). Para o motor parar ao desmontar: sudo apt install hdparm"
+
 systemctl daemon-reload
 systemctl enable --now camera-nvr-hd.path camera-nvr-hdd-stats.timer
 systemctl start camera-nvr-hdd-stats.service   # primeira coleta já agora
