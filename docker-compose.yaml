@@ -83,7 +83,7 @@ services:
     user: "${PUID:-1000}:${PGID:-1000}"
     cpus: 0.5              # o "faststart" regrava trechos fechados (cópia, sem recodificar)
     mem_limit: 96m
-    volumes: [*media-rw, *control-ro]
+    volumes: [*media-rw, *control-rw]   # rw só para publicar control/cleaner-state; sem rede, nada de fora o alcança
     network_mode: none
     depends_on: [recorder]
     healthcheck:           # o laço dá sinal de vida em /tmp/alive; ciclo de 5 min + remux de até 5 min por arquivo
