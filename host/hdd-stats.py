@@ -50,14 +50,40 @@ def parent_disk(part):
     return "/dev/" + pk[0].strip() if pk and pk[0].strip() else None
 
 
+SMART_FIELDS = ("temp_c", "health", "health_detail", "power_on_hours", "reallocated", "pending", "model")
+
+
+def in_standby(j):
+    """smartctl -n standby não toca num disco parado: avisa nas mensagens (e sai com status 2)."""
+    msgs = (j.get("smartctl") or {}).get("messages") or []
+    return any("STANDBY" in str(m.get("string", "")).upper() for m in msgs if isinstance(m, dict))
+
+
+def last_reading():
+    """Última leitura gravada (para reaproveitar quando o disco está parado)."""
+    try:
+        with open(OUT, encoding="utf-8") as f:
+            prev = json.load(f)
+        return {k: prev[k] for k in SMART_FIELDS if k in prev}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
 def smart(dev):
     info = {"temp_c": None, "health": "unknown", "health_detail": "", "power_on_hours": None,
-            "reallocated": None, "pending": None, "model": None}
-    raw = run([SMARTCTL, "-j", "-H", "-A", "-i", "-d", "sat", dev])
+            "reallocated": None, "pending": None, "model": None, "standby": False}
+    # -n standby: NÃO acorda o disco parado (sem isso, cada coleta religava o motor e anulava o spin-down)
+    raw = run([SMARTCTL, "-j", "-n", "standby", "-H", "-A", "-i", "-d", "sat", dev])
     try:
         j = json.loads(raw)
     except ValueError:
         info["health_detail"] = "SMART indisponível (ponte USB não repassa?)"
+        return info
+    if in_standby(j):
+        info.update(last_reading())          # mantém temperatura/saúde da última leitura
+        info["standby"] = True
+        if not info.get("health_detail"):
+            info["health_detail"] = "Disco em repouso (motor parado); ainda sem leitura anterior"
         return info
     info["model"] = j.get("model_name")
     info["power_on_hours"] = (j.get("power_on_time") or {}).get("hours")
