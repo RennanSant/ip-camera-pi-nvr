@@ -167,7 +167,7 @@ EOF
 
 pack() {
   tar --exclude=.git --exclude=.env --exclude=.deploy.env --exclude=control --exclude=auth --exclude=ptzauto \
-      --exclude=.deploy-backup --exclude=__pycache__ --exclude='*.bak*' --exclude='*.tmp' --exclude='*.mp4' -czf - .
+      --exclude=.deploy-backup --exclude=tests --exclude=__pycache__ --exclude='*.bak*' --exclude='*.tmp' --exclude='*.mp4' -czf - .
 }
 
 wait_healthy() {      # espera até 2 min; sucesso = nenhum container "starting/unhealthy/reiniciando/parado"
@@ -294,7 +294,7 @@ cmd_deploy() {
 
   say "Aguardando os containers ficarem saudáveis..."
   if wait_healthy && web_probe; then
-    remote "cd '$REMOTE_DIR' && rm -f deploy.sh set-password.sh .githooks/install.sh" || true   # scripts antigos, substituídos pelo setup.sh
+    remote "cd '$REMOTE_DIR' && rm -rf deploy.sh set-password.sh .githooks/install.sh tests" || true   # scripts antigos, substituídos pelo setup.sh
     say "Deploy concluído. Backup para rollback: .deploy-backup/$ts.tgz"
   else
     warn "algum container não ficou saudável. Para voltar ao estado anterior: ./setup.sh rollback"

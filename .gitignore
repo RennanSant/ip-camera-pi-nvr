@@ -83,3 +83,4 @@ CLAUDE.md
 # estado da agenda da câmera (só existe no servidor)
 ptzauto/
 .deploy-backup/
+tests/
