@@ -5,10 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
+<script>
+// Tema salvo neste navegador ('light' | 'dark'; ausente = seguir o sistema). Aplicado ANTES de pintar, sem piscar.
+(function () { try { var t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {} })();
+</script>
 <meta name="description" content="Câmera NVR: gravações, imagem ao vivo e movimentação da câmera ICSee no Raspberry Pi.">
 <meta name="application-name" content="Câmera NVR">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14161a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef2f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#080a0f" media="(prefers-color-scheme: dark)">
 <meta name="format-detection" content="telephone=no">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -21,14 +25,27 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <title>Câmera NVR</title>
 <style>
-  :root { --live-reserve:340px; --bg:#fff; --fg:#1a1a1a; --mut:#666; --bd:#ddd; --ac:#0b6bcb; --ac-fg:#fff; --ok:#1a7f37; --yel:#b7791f; --bad:#c62828;
-          --warn:#fff3cd; --err:#f8d7da; --info:#e7f1ff; --seg-other:#9aa3ad; --seg-free:#eef0f2; --card:#f7f8fa;
-          --blk:#0b6bcb; --blk-live:#d97706; --track:#e6e9ee; }
+  :root { --live-reserve:360px; --bg:#eef2f8; --fg:#12151b; --mut:#5a6473; --bd:rgba(20,30,60,.14); --ac:#0a84ff; --ac-fg:#fff; --ok:#1f9d55; --yel:#c77d00; --bad:#d6342b;
+          --warn:rgba(255,190,50,.30); --err:rgba(214,52,43,.16); --info:rgba(10,132,255,.14); --seg-other:#8e98ab; --seg-free:rgba(20,30,60,.08); --card:rgba(255,255,255,.52);
+          --blk:#0a84ff; --blk-live:#d97706; --track:rgba(20,30,60,.10);
+          --glass-bg:rgba(255,255,255,.52); --glass-strong:rgba(255,255,255,.76); --glass-border:rgba(255,255,255,.65); --glass-hi:rgba(255,255,255,.9);
+          --glass-lo:rgba(20,30,60,.06); --glass-shadow:0 10px 34px rgba(28,44,86,.14); --btn-bg:rgba(255,255,255,.55); --lens-bg:rgba(255,255,255,.92); --blur:22px;
+          --b1:#7cc4ff; --b2:#b9a4ff; --b3:#7be0c3; color-scheme:light; }
+  /* escuro: do sistema (sem escolha manual) ou escolhido no seletor */
   @media (prefers-color-scheme: dark) {
-    :root { --bg:#14161a; --fg:#e6e6e6; --mut:#9aa0a6; --bd:#2c3037; --ac:#6cb2ff; --ac-fg:#0b1a2b; --ok:#56d364; --yel:#e3b341; --bad:#ff7b72;
-            --warn:#3b3315; --err:#42191d; --info:#16293f; --seg-other:#6b7480; --seg-free:#23272e; --card:#1b1e23;
-            --blk:#4c9aff; --blk-live:#f59e0b; --track:#262a31; }
+    :root:not([data-theme="light"]) { --bg:#080a0f; --fg:#f2f4f8; --mut:#9aa4b4; --bd:rgba(255,255,255,.14); --ac:#4da3ff; --ac-fg:#0b1a2b; --ok:#4ade80; --yel:#fbbf24; --bad:#ff7b72;
+          --warn:rgba(251,191,36,.20); --err:rgba(255,123,114,.20); --info:rgba(77,163,255,.20); --seg-other:#6b7480; --seg-free:rgba(255,255,255,.10); --card:rgba(42,48,62,.46);
+          --blk:#4da3ff; --blk-live:#f59e0b; --track:rgba(255,255,255,.12);
+          --glass-bg:rgba(42,48,62,.46); --glass-strong:rgba(52,58,74,.70); --glass-border:rgba(255,255,255,.14); --glass-hi:rgba(255,255,255,.22);
+          --glass-lo:rgba(0,0,0,.35); --glass-shadow:0 12px 38px rgba(0,0,0,.5); --btn-bg:rgba(255,255,255,.09); --lens-bg:rgba(255,255,255,.20); --blur:22px;
+          --b1:#1d5fa8; --b2:#4b3a96; --b3:#1b6e5d; color-scheme:dark; }
   }
+  :root[data-theme="dark"] { --bg:#080a0f; --fg:#f2f4f8; --mut:#9aa4b4; --bd:rgba(255,255,255,.14); --ac:#4da3ff; --ac-fg:#0b1a2b; --ok:#4ade80; --yel:#fbbf24; --bad:#ff7b72;
+          --warn:rgba(251,191,36,.20); --err:rgba(255,123,114,.20); --info:rgba(77,163,255,.20); --seg-other:#6b7480; --seg-free:rgba(255,255,255,.10); --card:rgba(42,48,62,.46);
+          --blk:#4da3ff; --blk-live:#f59e0b; --track:rgba(255,255,255,.12);
+          --glass-bg:rgba(42,48,62,.46); --glass-strong:rgba(52,58,74,.70); --glass-border:rgba(255,255,255,.14); --glass-hi:rgba(255,255,255,.22);
+          --glass-lo:rgba(0,0,0,.35); --glass-shadow:0 12px 38px rgba(0,0,0,.5); --btn-bg:rgba(255,255,255,.09); --lens-bg:rgba(255,255,255,.20); --blur:22px;
+          --b1:#1d5fa8; --b2:#4b3a96; --b3:#1b6e5d; color-scheme:dark; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   [hidden] { display:none !important; }
   body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui,sans-serif;
@@ -181,8 +198,8 @@
     #ag-items { max-height:max(220px, calc(100vh - 440px)); overflow-y:auto; padding-right:4px; }
     #ag-hlist { max-height:150px; overflow-y:auto; }
     #tab-auto:not([hidden]) { display:block; }
-    #ag-stack.sched { display:grid; grid-template-columns:minmax(0,1fr) 380px; grid-template-areas:"next form" "list form" "list hist"; align-items:start; align-content:start; }
-    #ag-stack.sched #ag-form { grid-area:form; } #ag-stack.sched #ag-next { grid-area:next; } #ag-stack.sched #ag-list { grid-area:list; } #ag-stack.sched #ag-hist { grid-area:hist; }
+    #ag-stack.sched { display:grid; grid-template-columns:minmax(0,1fr) 380px; grid-template-areas:"next hist" "list hist"; align-items:start; align-content:start; }
+    #ag-stack.sched #ag-next { grid-area:next; } #ag-stack.sched #ag-list { grid-area:list; } #ag-stack.sched #ag-hist { grid-area:hist; }
     #ag-stack.loop { display:grid; grid-template-columns:minmax(0,1fr) 380px; grid-template-areas:"next cfg" "hist cfg"; align-items:start; align-content:start; }
     #ag-stack.loop #ag-next { grid-area:next; } #ag-stack.loop #ag-loopcfg { grid-area:cfg; } #ag-stack.loop #ag-hist { grid-area:hist; }
     /* Gravações: vídeo à esquerda; data, informações e anterior/próximo à direita; linha do tempo embaixo, em largura total */
@@ -210,21 +227,149 @@
     .pad button, .zoomcol button { font-size:1.2rem; }
   }
   @media (max-width:420px) { .pad { grid-template-columns:repeat(3,62px); grid-template-rows:repeat(3,62px); } .zoomcol { grid-template-rows:repeat(2,62px); grid-template-columns:62px; } }
+
+  /* ====================================================================================================
+     LIQUID GLASS: camada visual por cima do layout (mantém as mesmas classes e variáveis que o JS usa)
+     ==================================================================================================== */
+  body { background:var(--bg); font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif; padding-top:0; transition:background .3s; }
+  main { padding-bottom:128px; }
+  /* fundo com manchas de cor suaves: é o que o vidro "desfoca" */
+  .ambient { position:fixed; inset:0; z-index:-1; overflow:hidden; pointer-events:none; }
+  .ambient i { position:absolute; border-radius:50%; filter:blur(70px); opacity:.85; will-change:transform; animation:drift 26s ease-in-out infinite alternate; }
+  .ambient i:nth-child(1) { width:420px; height:420px; background:var(--b1); left:-100px; top:-80px; }
+  .ambient i:nth-child(2) { width:380px; height:380px; background:var(--b2); right:-110px; top:34%; animation-duration:32s; }
+  .ambient i:nth-child(3) { width:400px; height:400px; background:var(--b3); left:14%; bottom:-140px; animation-duration:29s; }
+  @keyframes drift { to { transform:translate(44px,-34px) scale(1.12); } }
+
+  /* material de vidro */
+  .glass-bar, .panel, .dock, .sheet, .modal .dlg, #toast, .fab {
+    background:var(--glass-bg); -webkit-backdrop-filter:blur(var(--blur)) saturate(185%); backdrop-filter:blur(var(--blur)) saturate(185%);
+    border:1px solid var(--glass-border); box-shadow:var(--glass-shadow), inset 0 1px 0 var(--glass-hi), inset 0 -1px 0 var(--glass-lo);
+  }
+  .panel, .dock, .sheet, .modal .dlg, .glass-bar, .fab { position:relative; }
+  /* brilho especular na borda (a "luz" que escorre pelo vidro) */
+  .panel::before, .dock::before, .sheet::before, .modal .dlg::before { content:""; position:absolute; inset:0; border-radius:inherit; padding:1px; pointer-events:none;
+    background:linear-gradient(150deg, rgba(255,255,255,.75), rgba(255,255,255,0) 38%, rgba(255,255,255,0) 62%, rgba(255,255,255,.35));
+    -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask-composite:exclude; opacity:.7; }
+  :root[data-theme="dark"] .panel::before, :root[data-theme="dark"] .dock::before, :root[data-theme="dark"] .sheet::before { opacity:.35; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .panel::before, :root:not([data-theme="light"]) .dock::before, :root:not([data-theme="light"]) .sheet::before { opacity:.35; } }
+  .panel { border-radius:26px; padding:14px; }
+
+  /* cabeçalho */
+  .top { position:sticky; top:0; z-index:20; margin:0 -12px 12px; padding:calc(10px + env(safe-area-inset-top)) 14px 10px; border-width:0 0 1px; border-radius:0 0 26px 26px; flex-wrap:wrap; gap:10px; }
+  .top h1 { font-size:1.2rem; font-weight:700; letter-spacing:-.4px; }
+  .iconbtn { width:40px; height:40px; min-height:0; padding:0; border-radius:50%; color:var(--fg); }
+  .ico { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  @media (max-width:640px) {
+    .top { display:grid; grid-template-columns:1fr auto; gap:8px 10px; }
+    .top .chips { grid-column:1 / -1; grid-row:2; flex:none; }
+    .top #btn-logout { grid-column:2; grid-row:1; }
+  }
+  .chip-s { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; font-size:.78rem; font-weight:600; color:var(--mut);
+    background:color-mix(in srgb, var(--c) 13%, transparent); border:1px solid color-mix(in srgb, var(--c) 38%, transparent); }
+  .chip-s i { margin-right:0; }
+  .chip-s.ok, .chip-s.warn, .chip-s.bad { border-color:color-mix(in srgb, var(--c) 38%, transparent); }
+
+  /* botões e campos */
+  button, a.btn, select { background:var(--btn-bg); border:1px solid var(--glass-border); border-radius:999px; font-weight:600; box-shadow:inset 0 1px 0 var(--glass-hi); transition:transform .12s, background .2s; }
+  button:active, a.btn:active { transform:scale(.97); }
+  select { appearance:none; -webkit-appearance:none; padding-right:38px; color:var(--fg);
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238a94a6' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat:no-repeat; background-position:right 14px center; }
+  button.primary { background:color-mix(in srgb, var(--ac) 86%, transparent); color:#fff; border-color:color-mix(in srgb, var(--ac) 70%, #fff 25%); }
+  button.ghost { min-height:36px; }
+  input[type=time], input[type=number], .ag-in, #acc-form input { background:var(--track); border:1px solid var(--glass-border); border-radius:16px; color:var(--fg); }
+  .box { border-radius:16px; }
+  .seg { padding:4px; gap:2px; border-radius:999px; background:var(--glass-bg); border:1px solid var(--glass-border); box-shadow:inset 0 1px 0 var(--glass-hi); }
+  .seg button { border:0; background:transparent; box-shadow:none; color:var(--mut); }
+  .seg button[aria-pressed="true"] { background:var(--lens-bg); color:var(--fg); border:0; box-shadow:0 2px 10px rgba(0,0,0,.14), inset 0 1px 0 var(--glass-hi); }
+  .seg.small button { min-height:36px; }
+  #btn-editpos[aria-pressed="true"], .pc[aria-pressed="true"], .chipbtn[aria-pressed="true"] { background:color-mix(in srgb, var(--ac) 22%, transparent); border-color:color-mix(in srgb, var(--ac) 60%, transparent); color:var(--ac); }
+  .pc .n { color:#fff; }
+  .pad button, .zoomcol button { border-radius:20px; }
+  .pad button.on, .zoomcol button.on { background:var(--ac); color:#fff; }
+  .videobox { border-radius:22px; box-shadow:0 8px 28px rgba(0,0,0,.25); }
+  .tl-scroll, .tl { border-radius:16px; }
+  .bar { height:12px; border:0; border-radius:999px; background:var(--track); }
+  .sch { background:var(--glass-bg); -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); border:1px solid var(--glass-border); border-radius:22px; box-shadow:inset 0 1px 0 var(--glass-hi); }
+  .day { border:0; background:var(--track); }
+  .day.on, button.day.on { background:var(--ac); color:#fff; }
+  button.day { background:var(--track); box-shadow:none; }
+  /* interruptor estilo iOS */
+  .sw { width:51px; height:31px; border:0; box-shadow:none; }
+  .sw::after { top:2px; left:2px; width:27px; height:27px; box-shadow:0 2px 6px rgba(0,0,0,.3); transition:transform .3s cubic-bezier(.3,1.4,.4,1); }
+  .sw[aria-checked="true"] { background:var(--ok); }
+  .sw[aria-checked="true"]::after { left:2px; transform:translateX(20px); }
+  ul.files li, ul.hist li { border-bottom-color:var(--track); }
+
+  /* menu flutuante inferior (substitui as abas do topo) */
+  .tabs.dock { --i:0; position:fixed; top:auto; left:50%; bottom:calc(14px + env(safe-area-inset-bottom)); transform:translateX(-50%); z-index:40;
+    width:min(calc(100% - 28px), 460px); display:grid; grid-template-columns:repeat(4,1fr); gap:0; padding:6px; border-radius:999px; margin:0;
+    background:var(--glass-strong); box-shadow:0 14px 40px rgba(10,20,50,.22), var(--glass-shadow), inset 0 1px 0 var(--glass-hi), inset 0 -1px 0 var(--glass-lo); }
+  .lens { position:absolute; top:6px; bottom:6px; left:6px; width:calc((100% - 12px) / 4); border-radius:999px; pointer-events:none;
+    background:var(--lens-bg); box-shadow:inset 0 1px 0 var(--glass-hi), 0 3px 14px rgba(0,0,0,.14);
+    transform:translateX(calc(var(--i) * 100%)); transition:transform .5s cubic-bezier(.3,1.35,.45,1); }
+  .tabs .tab { position:relative; z-index:1; flex-direction:column; gap:2px; min-height:0; padding:8px 2px 7px; border:0; border-radius:999px; background:transparent; box-shadow:none;
+    color:var(--mut); font-size:10.5px; font-weight:650; transition:color .25s; }
+  .tabs .tab[aria-selected="true"] { background:transparent; color:var(--ac); border:0; }
+  .tabs .tab .ico { width:25px; height:25px; }
+
+  /* botão + e folha de "Nova programação" */
+  .fab { position:fixed; z-index:35; right:max(16px, env(safe-area-inset-right)); bottom:calc(98px + env(safe-area-inset-bottom)); width:54px; height:54px; min-height:0; padding:0;
+    border-radius:50%; display:grid; place-items:center; color:#fff; cursor:pointer; background:color-mix(in srgb, var(--ac) 88%, transparent); border-color:color-mix(in srgb, var(--ac) 70%, #fff 25%); }
+  .fab[hidden] { display:none; }
+  .backdrop { position:fixed; inset:0; z-index:50; background:rgba(8,12,24,.34); opacity:0; pointer-events:none; transition:opacity .3s; }
+  .backdrop.on { opacity:1; pointer-events:auto; }
+  .sheet { position:fixed; z-index:60; left:10px; right:10px; bottom:calc(10px + env(safe-area-inset-bottom)); border-radius:34px; padding:10px 18px 20px; max-height:88vh; overflow-y:auto;
+    background:var(--glass-strong); transform:translateY(120%); visibility:hidden; transition:transform .45s cubic-bezier(.3,1.1,.4,1), visibility 0s linear .45s; }
+  .sheet.on { transform:none; visibility:visible; transition:transform .45s cubic-bezier(.3,1.1,.4,1), visibility 0s; }
+  .sheet .grab { width:38px; height:5px; border-radius:3px; background:var(--track); margin:0 auto 12px; }
+  .sheet h3 { font-size:1.15rem; }
+  @media (min-width:700px) { .sheet { left:50%; right:auto; width:440px; margin-left:-220px; } }
+
+  /* diálogo de confirmação e aviso */
+  .modal { background:rgba(8,12,24,.38); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); }
+  .modal .dlg { background:var(--glass-strong); border-radius:28px; }
+  .modal .btns .danger { background:color-mix(in srgb, var(--bad) 88%, transparent); border-color:var(--bad); }
+  #toast { bottom:calc(104px + env(safe-area-inset-bottom)); background:var(--glass-strong); color:var(--fg); border-radius:999px; padding:10px 18px; font-weight:600; }
+
+  @media (min-width:1000px) { main { padding-bottom:128px; } .top { margin:0 -24px 14px; padding-left:24px; padding-right:24px; } }
+  @media (min-width:1000px) and (max-height:760px) { .top { padding-top:8px; padding-bottom:8px; } }
+  /* plano B: sem transparência (navegador sem backdrop-filter, ou o usuário pediu menos transparência) */
+  @media (prefers-reduced-transparency: reduce) {
+    :root, :root[data-theme] { --glass-bg:var(--bg); --glass-strong:var(--bg); --blur:0px; }
+    .ambient { display:none; }
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    :root, :root[data-theme] { --glass-bg:var(--bg); --glass-strong:var(--bg); --btn-bg:var(--track); }
+  }
+  @media (prefers-reduced-motion: reduce) { .ambient i { animation:none; } .lens, .sw::after, .sheet { transition:none; } }
 </style>
 </head>
 <body>
+<div class="ambient" aria-hidden="true"><i></i><i></i><i></i></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-live" viewBox="0 0 24 24"><rect x="3" y="6" width="12.5" height="12" rx="3"/><path d="M15.5 10.5 21 7.5v9l-5.5-3"/></symbol>
+  <symbol id="i-rec" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12.5" rx="3"/><path d="M10.2 8v5l4-2.5z"/><path d="M5 20h14"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/><circle cx="12" cy="15" r="2.6"/><path d="M12 13.9v1.2l.8.5"/></symbol>
+  <symbol id="i-sys" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.3"/><circle cx="9" cy="17" r="2.3"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M10 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20H10"/><path d="M15 8l4 4-4 4M19 12H9"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
 <main>
-  <header class="top">
+  <header class="top glass-bar">
     <h1>Câmera NVR</h1>
     <div class="chips"><span class="chip-s" id="chip-rec">…</span><span class="chip-s" id="chip-cam">…</span><span class="chip-s" id="chip-disk">…</span></div>
-    <button id="btn-logout" class="ghost">Sair</button>
+    <button id="btn-logout" class="iconbtn" aria-label="Sair" title="Sair"><svg class="ico"><use href="#i-out"/></svg></button>
   </header>
 
-  <nav class="tabs" id="tabs" role="tablist">
-    <button class="tab" data-tab="live" role="tab">Ao vivo</button>
-    <button class="tab" data-tab="rec" role="tab">Gravações</button>
-    <button class="tab" data-tab="auto" role="tab">Agenda</button>
-    <button class="tab" data-tab="sys" role="tab">Sistema</button>
+  <!-- menu flutuante inferior (substitui as abas do topo) -->
+  <nav class="tabs dock" id="tabs" role="tablist" aria-label="Navegação">
+    <i class="lens"></i>
+    <button class="tab" data-tab="live" role="tab"><svg class="ico"><use href="#i-live"/></svg><span>Ao vivo</span></button>
+    <button class="tab" data-tab="rec" role="tab"><svg class="ico"><use href="#i-rec"/></svg><span>Gravações</span></button>
+    <button class="tab" data-tab="auto" role="tab"><svg class="ico"><use href="#i-cal"/></svg><span>Agenda</span></button>
+    <button class="tab" data-tab="sys" role="tab"><svg class="ico"><use href="#i-sys"/></svg><span>Sistema</span></button>
   </nav>
 
   <!-- ============ AO VIVO ============ -->
@@ -312,38 +457,17 @@
   <!-- ============ AGENDA (movimentação automática) ============ -->
   <section id="tab-auto" hidden>
     <div class="panel">
-      <label class="fl" for="ag-mode" style="margin-top:0">Movimentação automática <span class="saved" id="ag-saved">✓ salvo</span></label>
-      <select id="ag-mode">
-        <option value="off">Desligado</option>
-        <option value="sched">Movimentação agendada</option>
-        <option value="loop">Movimentação em loop</option>
-      </select>
+      <div class="fl" style="margin-top:0">Movimentação automática <span class="saved" id="ag-saved">✓ salvo</span></div>
+      <div class="seg" id="ag-mode" role="group" aria-label="Movimentação automática">
+        <button data-m="off" aria-pressed="false">Desligado</button>
+        <button data-m="sched" aria-pressed="false">Agendada</button>
+        <button data-m="loop" aria-pressed="false">Loop</button>
+      </div>
       <div class="mut" id="ag-help" style="margin-top:8px"></div>
       <div id="ag-msg"></div>
     </div>
 
     <div id="ag-stack" class="off">
-      <div class="panel" id="ag-form" data-for="sched" hidden>
-        <h3 id="ag-form-title">Nova programação</h3>
-        <label class="fl" for="ag-time">Horário</label>
-        <input type="time" id="ag-time" value="03:00" style="width:100%;font-size:1.4rem">
-        <label class="fl">Mover para a posição</label>
-        <div class="pgrid" id="ag-pos"></div>
-        <label class="fl">Repetir em</label>
-        <div class="row" id="ag-days" style="gap:5px"></div>
-        <div class="row" style="margin-top:8px">
-          <button class="ghost" data-dpreset="all">Todos os dias</button>
-          <button class="ghost" data-dpreset="week">Seg–Sex</button>
-          <button class="ghost" data-dpreset="wk">Fim de semana</button>
-        </div>
-        <label class="fl" for="ag-name">Nome (opcional)</label>
-        <input class="ag-in" id="ag-name" maxlength="40" placeholder="ex.: Visão noturna da garagem" autocomplete="off">
-        <div class="row" style="margin-top:14px">
-          <button class="primary grow" id="ag-add">＋ Adicionar à agenda</button>
-          <button id="ag-cancel" hidden>Cancelar</button>
-        </div>
-      </div>
-
       <div class="panel" id="ag-loopcfg" data-for="loop" hidden>
         <h3>Configurar loop</h3>
         <label class="fl">Trocar de posição a cada</label>
@@ -455,8 +579,40 @@
       </form>
       <p class="mut" style="margin:8px 0 0">Ao salvar, os outros aparelhos conectados precisam entrar de novo.</p>
     </div>
+    <div class="panel">
+      <h3>Aparência</h3>
+      <div class="seg" id="theme-seg" role="group" aria-label="Tema">
+        <button data-th="light" aria-pressed="false">Claro</button>
+        <button data-th="system" aria-pressed="true">Sistema</button>
+        <button data-th="dark" aria-pressed="false">Escuro</button>
+      </div>
+      <p class="mut" style="margin:8px 0 0">A escolha fica salva neste navegador.</p>
+    </div>
   </section>
 </main>
+<div class="backdrop" id="ag-bd"></div>
+<div class="sheet" id="ag-form" role="dialog" aria-modal="true" aria-labelledby="ag-form-title">
+  <div class="grab"></div>
+  <h3 id="ag-form-title">Nova programação</h3>
+        <label class="fl" for="ag-time">Horário</label>
+        <input type="time" id="ag-time" value="03:00" style="width:100%;font-size:1.4rem">
+        <label class="fl">Mover para a posição</label>
+        <div class="pgrid" id="ag-pos"></div>
+        <label class="fl">Repetir em</label>
+        <div class="row" id="ag-days" style="gap:5px"></div>
+        <div class="row" style="margin-top:8px">
+          <button class="ghost" data-dpreset="all">Todos os dias</button>
+          <button class="ghost" data-dpreset="week">Seg–Sex</button>
+          <button class="ghost" data-dpreset="wk">Fim de semana</button>
+        </div>
+        <label class="fl" for="ag-name">Nome (opcional)</label>
+        <input class="ag-in" id="ag-name" maxlength="40" placeholder="ex.: Visão noturna da garagem" autocomplete="off">
+        <div class="row" style="margin-top:14px">
+          <button class="grow" id="ag-cancel">Cancelar</button>
+          <button class="primary grow" id="ag-add">Adicionar</button>
+        </div>
+</div>
+<button class="fab" id="ag-fab" aria-label="Nova programação" hidden><svg class="ico"><use href="#i-plus"/></svg></button>
 <div id="toast" role="status"></div>
 <script src="hls.min.js"></script>
 <script>
@@ -465,6 +621,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
                 set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
 const HDR = { 'Content-Type': 'application/json', 'X-NVR': '1' };
+/* tema: Claro / Sistema / Escuro, salvo neste navegador (o <head> já aplicou o salvo antes de pintar) */
+const mqDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+const themeMode = () => { const t = store.get('theme'); return t === 'light' || t === 'dark' ? t : 'system'; };
+function paintTheme() {
+  const m = themeMode(), dark = m === 'dark' || (m === 'system' && mqDark && mqDark.matches);
+  document.querySelectorAll('#theme-seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.th === m)));
+  document.querySelectorAll('meta[name="theme-color"]').forEach((x) => { x.removeAttribute('media'); x.setAttribute('content', dark ? '#080a0f' : '#eef2f8'); });
+}
+function setTheme(m) {
+  if (m === 'light' || m === 'dark') document.documentElement.setAttribute('data-theme', m); else document.documentElement.removeAttribute('data-theme');
+  try { m === 'system' ? localStorage.removeItem('theme') : localStorage.setItem('theme', m); } catch (e) {}
+  paintTheme();
+}
+if (mqDark) (mqDark.addEventListener ? mqDark.addEventListener.bind(mqDark, 'change') : mqDark.addListener.bind(mqDark))(paintTheme);
 const fmtMB = (b) => (b / 1048576).toFixed(0) + ' MB';
 const fmtGB = (b) => b >= 1e12 ? (b / 1e12).toFixed(2) + ' TB' : (b / 1073741824).toFixed(b < 1e10 ? 1 : 0) + ' GB';
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -491,6 +661,8 @@ const TABS = ['live', 'rec', 'auto', 'sys'];
 function showTab(name) {
   if (!TABS.includes(name)) name = 'live';
   TABS.forEach((t) => { $('tab-' + t).hidden = t !== name; });
+  $('tabs').style.setProperty('--i', TABS.indexOf(name));
+  agCloseSheet(); agFabUpdate();
   document.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === name));
   store.set('tab', name);
   if (name !== 'live') { stopLive(); endHold(); }
@@ -965,12 +1137,12 @@ function agSyncLoopFromServer(force) {      // não sobrescreve o que o usuário
 function agRender() {
   if (!AG) return;
   const m = AG.mode;
-  if (document.activeElement !== $('ag-mode')) $('ag-mode').value = m;
+  document.querySelectorAll('#ag-mode button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === m)));
   $('ag-help').textContent = AG_HELP[m];
   $('ag-stack').className = m;
   document.querySelectorAll('#ag-stack > [data-for]').forEach((p) => { p.hidden = !p.dataset.for.split(' ').includes(m); });
   agMsg(agPresetsOk ? '' : 'Não consegui ler as posições salvas da câmera agora (câmera fora do ar?). A agenda continua valendo.', 'warn');
-  agRenderForm(); agRenderLoop(); agRenderList(); agRenderNext(); agRenderHist();
+  agRenderForm(); agRenderLoop(); agRenderList(); agRenderNext(); agRenderHist(); agFabUpdate();
 }
 function agRenderForm() {
   const box = $('ag-pos');
@@ -1038,24 +1210,33 @@ function agRenderHist() {
 setInterval(() => { if (!$('tab-auto').hidden && !document.hidden) agRenderNext(); }, 1000);
 setInterval(() => { if (!$('tab-auto').hidden && !document.hidden) loadAuto(true); }, 5000);
 
-$('ag-mode').onchange = async () => {
-  const want = $('ag-mode').value;
-  if (await agCall({ action: 'set_mode', mode: want })) agSavedFlash(); else { $('ag-mode').value = AG ? AG.mode : 'off'; }
+// o destaque só muda depois que o servidor confirma (agCall atualiza a tela); se falhar, nada muda
+$('ag-mode').onclick = async (e) => {
+  const b = e.target.closest('[data-m]'); if (!b || (AG && AG.mode === b.dataset.m)) return;
+  if (await agCall({ action: 'set_mode', mode: b.dataset.m })) agSavedFlash();
 };
+// "Nova programação": folha que sobe de baixo, aberta pelo botão +
+function agFabUpdate() { $('ag-fab').hidden = $('tab-auto').hidden || !AG || AG.mode !== 'sched'; }
+function agOpenSheet() { $('ag-form').classList.add('on'); $('ag-bd').classList.add('on'); }
+function agCloseSheet() { $('ag-form').classList.remove('on'); $('ag-bd').classList.remove('on'); }
+$('ag-fab').onclick = () => { agResetForm(); agOpenSheet(); };
+$('ag-bd').onclick = () => { agCloseSheet(); agResetForm(); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('ag-form').classList.contains('on')) { agCloseSheet(); agResetForm(); } });
+document.querySelectorAll('#theme-seg button').forEach((b) => (b.onclick = () => setTheme(b.dataset.th)));
 $('ag-pos').onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) { agPos = b.dataset.t; agRenderForm(); } };
 $('ag-days').onclick = (e) => { const b = e.target.closest('[data-d]'); if (!b) return; const i = +b.dataset.d; agDays.has(i) ? agDays.delete(i) : agDays.add(i); agRenderForm(); };
 document.querySelectorAll('[data-dpreset]').forEach((b) => (b.onclick = () => { agDays = new Set({ all: [0, 1, 2, 3, 4, 5, 6], week: [1, 2, 3, 4, 5], wk: [0, 6] }[b.dataset.dpreset]); agRenderForm(); }));
 function agResetForm() {
-  agEdit = null; $('ag-form-title').textContent = 'Nova programação'; $('ag-add').textContent = '＋ Adicionar à agenda'; $('ag-cancel').hidden = true;
+  agEdit = null; $('ag-form-title').textContent = 'Nova programação'; $('ag-add').textContent = 'Adicionar';
   $('ag-time').value = '03:00'; $('ag-name').value = ''; agDays = new Set([0, 1, 2, 3, 4, 5, 6]); agRenderForm();
 }
-$('ag-cancel').onclick = agResetForm;
+$('ag-cancel').onclick = () => { agCloseSheet(); agResetForm(); };
 $('ag-add').onclick = async () => {
   if (!$('ag-time').value) return toast('Escolha o horário.');
   if (!agDays.size) return toast('Escolha pelo menos um dia.');
   const body = { action: 'save_schedule', time: $('ag-time').value, token: agPos, days: [...agDays].sort(), name: $('ag-name').value.trim() };
   if (agEdit) body.id = agEdit;
-  if (await agCall(body, agEdit ? 'Programação atualizada.' : `Agendado: ${body.time} → ${agName(agPos)}.`)) agResetForm();
+  if (await agCall(body, agEdit ? 'Programação atualizada.' : `Agendado: ${body.time} → ${agName(agPos)}.`)) { agCloseSheet(); agResetForm(); }
 };
 $('ag-items').onclick = async (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
@@ -1065,8 +1246,8 @@ $('ag-items').onclick = async (e) => {
   else if (b.dataset.act === 'del') { if (await askConfirm('Apagar programação?', `A programação das ${s.time} será removida.`, 'Apagar')) agCall({ action: 'delete_schedule', id: s.id }, 'Programação apagada.'); }
   else if (b.dataset.act === 'edit') {
     agEdit = s.id; agPos = s.token; agDays = new Set(s.days);
-    $('ag-form-title').textContent = 'Editar programação'; $('ag-add').textContent = 'Salvar alterações'; $('ag-cancel').hidden = false;
-    $('ag-time').value = s.time; $('ag-name').value = s.name; agRenderForm(); $('ag-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('ag-form-title').textContent = 'Editar programação'; $('ag-add').textContent = 'Salvar alterações';
+    $('ag-time').value = s.time; $('ag-name').value = s.name; agRenderForm(); agOpenSheet();
   }
 };
 
@@ -1291,6 +1472,7 @@ async function tick() {
   setTimeout(tick, busy ? 1500 : 5000);
 }
 setInterval(() => { if (!$('tab-rec').hidden) refreshRec(true); }, 60000);
+paintTheme();
 showTab(store.get('tab'));
 tick();
 </script>
