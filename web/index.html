@@ -560,7 +560,8 @@ function renderFlash(st) {
 
 function renderStatus(s) {
   const disk = $('s-disk'), rec = $('s-rec'), msg = $('s-msg'), cr = $('chip-rec'), cd = $('chip-disk');
-  if (!s) { disk.textContent = rec.textContent = '?'; cr.textContent = cd.textContent = '?';
+  if (!s) { disk.textContent = rec.textContent = '?'; disk.className = rec.className = '';
+    for (const c of [cr, cd]) { c.innerHTML = '<i></i>'; c.append('?'); c.className = 'chip-s unk'; c.title = 'Sem resposta do controller'; }
     msg.innerHTML = '<div class="box err">Sem resposta do controller.</div>';
     $('btn-on').disabled = $('btn-off').disabled = true; return; }
   const mode = s.mode || 'hdd', lbl = MODE_LABEL[mode] || 'Disco';
@@ -598,7 +599,10 @@ function renderStatus(s) {
     else if (h.state === 'error') html = `<div class="box err">${h.message}</div>`;
     else if (h.state === 'unmounted' && !s.disk) html = `<div class="box info">${h.message}</div>`;
     else if (s.disk && s.paused) html = '<div class="box warn">HDD montado, mas a gravação está pausada. Toque em “Montar HDD e retomar gravação”.</div>';
+    else if (!s.disk && !s.paused) html = '<div class="box err">O HDD não está montado, então a gravação está parada. Confira o cabo e a energia do disco e toque em “Montar HDD e retomar gravação”.</div>';
   }
+  if (!s.config_error && s.recorder === 'camera_error') html += '<div class="box info">A câmera não está respondendo. A gravação recomeça sozinha quando ela voltar.</div>';
+  else if (!s.config_error && s.recorder === 'offline') html += '<div class="box err">O gravador não está respondendo (container parado ou reiniciando?). Veja <code>docker compose ps</code> no servidor.</div>';
   msg.innerHTML = html;
   $('btn-off').disabled = busy || (!s.disk && s.paused);
   $('btn-on').disabled = busy || (s.disk && !s.paused);
@@ -745,7 +749,7 @@ async function startLive() {
       const el = Date.now() - t0;
       if (s) {
         if (s.ready && s.mode === liveMode) break;
-        if (el > 4000 && !s.running) return liveFail('A transmissão não iniciou. A câmera está acessível?');
+        if (el > 4000 && !s.running) return liveFail(camOnline === false ? 'A câmera não responde na rede. Confira se está ligada e conectada ao roteador.' : 'A transmissão não iniciou. A câmera está acessível?');
       }
       if (el > 60000) return liveFail('Demorou demais para iniciar. Tente de novo.');
       liveOverlay((liveMode === 'h264' ? 'Convertendo para H.264… (alguns segundos)' : 'Conectando à câmera…') + (el > 8000 ? ' Conexão lenta, aguarde.' : ''));
@@ -1266,7 +1270,9 @@ function renderFileList() {
 
 /* =============================== LOOP PRINCIPAL =============================== */
 // Câmera on/off: teste de conexão feito pelo servidor (serviço camera). Verde = responde, vermelho = não responde, cinza = não sei.
+let camOnline = null;
 function renderCam(online) {
+  camOnline = online;
   const c = $('chip-cam');
   c.innerHTML = '<i></i>'; c.append(online === true ? 'Câmera on' : online === false ? 'Câmera off' : 'Câmera ?');
   c.className = 'chip-s ' + (online === true ? 'ok' : online === false ? 'bad' : 'unk');
