@@ -18,6 +18,7 @@ import os
 import re
 import secrets
 import signal
+import socket
 import subprocess
 import threading
 import time
@@ -75,6 +76,30 @@ def authed(headers):
         if len(_auth_cache) > 50:
             for k in [k for k, v in _auth_cache.items() if v < now]:
                 del _auth_cache[k]
+    return ok
+
+
+# ---------------------------------------------------------------- câmera ligada?
+PROBE_TTL = 6          # s: várias abas/aparelhos abertos não geram uma conexão por pedido
+_probe = {"at": 0.0, "online": None}
+_probe_lock = threading.Lock()
+
+
+def camera_online():
+    """A câmera aceita conexão TCP (RTSP ou ONVIF)? Teste rápido, com cache curto."""
+    with _probe_lock:
+        if time.time() - _probe["at"] < PROBE_TTL and _probe["online"] is not None:
+            return _probe["online"]
+    ok = False
+    for port in dict.fromkeys((RTSP_PORT, int(os.environ.get("ONVIF_PORT", "8899")))):
+        try:
+            with socket.create_connection((HOST, port), timeout=1.5):
+                ok = True
+                break
+        except OSError:
+            pass
+    with _probe_lock:
+        _probe.update(at=time.time(), online=ok)
     return ok
 
 
@@ -722,6 +747,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(401, {"error": "unauthorized"})
         if path == "/api/cam/live":
             return self._send(200, live.status())
+        if path == "/api/cam/status":
+            return self._send(200, {"online": camera_online()})
         if path == "/api/cam/auto":
             return self._send(200, auto.snapshot())
         if path == "/api/cam/ptz":

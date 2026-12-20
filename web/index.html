@@ -21,7 +21,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <title>Câmera NVR</title>
 <style>
-  :root { --bg:#fff; --fg:#1a1a1a; --mut:#666; --bd:#ddd; --ac:#0b6bcb; --ac-fg:#fff; --ok:#1a7f37; --yel:#b7791f; --bad:#c62828;
+  :root { --live-reserve:340px; --bg:#fff; --fg:#1a1a1a; --mut:#666; --bd:#ddd; --ac:#0b6bcb; --ac-fg:#fff; --ok:#1a7f37; --yel:#b7791f; --bad:#c62828;
           --warn:#fff3cd; --err:#f8d7da; --info:#e7f1ff; --seg-other:#9aa3ad; --seg-free:#eef0f2; --card:#f7f8fa;
           --blk:#0b6bcb; --blk-live:#d97706; --track:#e6e9ee; }
   @media (prefers-color-scheme: dark) {
@@ -45,6 +45,7 @@
   .chip-s.ok, .chip-s.warn, .chip-s.bad { color:var(--c); border-color:var(--c); }
   .chip-s i { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--c); margin-right:6px; vertical-align:baseline; animation:pulse 2s ease-in-out infinite; }
   .chip-s.bad i { animation-duration:1s; }
+  .chip-s.unk i { animation:none; opacity:.6; }
   @keyframes pulse { 0%,100% { opacity:1; box-shadow:0 0 6px var(--c); } 50% { opacity:.3; box-shadow:none; } }
   @media (prefers-reduced-motion: reduce) { .chip-s i { animation:none; } }
   .tabs { display:flex; gap:6px; position:sticky; top:0; z-index:5; background:var(--bg); padding:6px 0 10px; }
@@ -170,17 +171,25 @@
     #tab-live:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:12px; align-items:stretch; }
     #tab-live > .panel, #tab-rec > .panel { margin-bottom:0; }
     #zoom-seg button { white-space:nowrap; flex:0 0 auto; }
+    /* o vídeo nunca passa da altura da tela: a faixa de modos e o botão Iniciar ficam sempre visíveis, sem rolar */
+    #tab-live .videobox { width:min(100%, calc((100vh - var(--live-reserve)) * 16 / 9)); margin-left:auto; margin-right:auto; }
     #acc-form { max-width:460px; }
+    /* Sistema: armazenamento à esquerda, conta à direita (cabem juntos na tela) */
+    #tab-sys:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; align-items:start; }
+    #tab-sys > .panel { margin-bottom:0; }
+    /* Agenda: uma lista longa rola dentro do próprio painel e não empurra o formulário e o histórico para baixo */
+    #ag-items { max-height:max(220px, calc(100vh - 440px)); overflow-y:auto; padding-right:4px; }
+    #ag-hlist { max-height:150px; overflow-y:auto; }
     #tab-auto:not([hidden]) { display:block; }
-    #ag-stack.sched { display:grid; grid-template-columns:minmax(0,1fr) 380px; grid-template-areas:"next form" "list form" "hist form"; align-items:start; }
+    #ag-stack.sched { display:grid; grid-template-columns:minmax(0,1fr) 380px; grid-template-areas:"next form" "list form" "list hist"; align-items:start; align-content:start; }
     #ag-stack.sched #ag-form { grid-area:form; } #ag-stack.sched #ag-next { grid-area:next; } #ag-stack.sched #ag-list { grid-area:list; } #ag-stack.sched #ag-hist { grid-area:hist; }
-    #ag-stack.loop { display:grid; grid-template-columns:minmax(0,1fr) 380px; grid-template-areas:"next cfg" "hist cfg"; align-items:start; }
+    #ag-stack.loop { display:grid; grid-template-columns:minmax(0,1fr) 380px; grid-template-areas:"next cfg" "hist cfg"; align-items:start; align-content:start; }
     #ag-stack.loop #ag-next { grid-area:next; } #ag-stack.loop #ag-loopcfg { grid-area:cfg; } #ag-stack.loop #ag-hist { grid-area:hist; }
     /* Gravações: vídeo à esquerda; data, informações e anterior/próximo à direita; linha do tempo embaixo, em largura total */
     #tab-rec:not([hidden]) { display:flex; flex-direction:column; gap:12px; }
     /* coluna da direita: uma pilha só, tudo na largura total, em ordem: data > mais recente > info > anterior/próximo > baixar */
     #rec-player { display:grid; grid-template-columns:minmax(0,1fr) 320px; grid-template-rows:repeat(5,auto) 1fr; column-gap:16px; row-gap:10px; align-content:start; }
-    #rec-player > .videobox { grid-column:1; grid-row:1 / span 6; margin:0; align-self:start; max-height:max(320px, calc(100vh - 400px)); }   /* deixa a linha do tempo visível sem rolar */
+    #rec-player > .videobox { grid-column:1; grid-row:1 / span 6; margin:0; align-self:start; max-height:max(240px, calc(100vh - 500px)); }   /* deixa a linha do tempo visível sem rolar */
     #rec-player > .row:first-of-type, #rec-player > .row.between { display:contents; }
     #rec-player #daysel { grid-column:2; grid-row:1; width:100%; flex:none; }
     #rec-player #btn-latest { grid-column:2; grid-row:2; width:100%; }
@@ -189,6 +198,17 @@
     #rec-player #rv-dl { grid-column:2; grid-row:5; width:100%; }
     #rec-player #rv-dl[hidden] { display:none; }
   }
+  /* telas de notebook baixas: botões de movimento menores para o painel caber sem rolar */
+  @media (min-width:1000px) and (max-height:760px) {
+    .pad { grid-template-columns:repeat(3,56px); grid-template-rows:repeat(3,56px); gap:6px; }
+    .zoomcol { grid-template-rows:repeat(2,56px); grid-template-columns:56px; gap:6px; }
+    .ptz-wrap { margin:2px 0 8px; }
+  }
+  @media (min-width:1000px) and (max-height:640px) {
+    .pad { grid-template-columns:repeat(3,46px); grid-template-rows:repeat(3,46px); gap:5px; }
+    .zoomcol { grid-template-rows:repeat(2,46px); grid-template-columns:46px; }
+    .pad button, .zoomcol button { font-size:1.2rem; }
+  }
   @media (max-width:420px) { .pad { grid-template-columns:repeat(3,62px); grid-template-rows:repeat(3,62px); } .zoomcol { grid-template-rows:repeat(2,62px); grid-template-columns:62px; } }
 </style>
 </head>
@@ -196,7 +216,7 @@
 <main>
   <header class="top">
     <h1>Câmera NVR</h1>
-    <div class="chips"><span class="chip-s" id="chip-rec">…</span><span class="chip-s" id="chip-disk">…</span></div>
+    <div class="chips"><span class="chip-s" id="chip-rec">…</span><span class="chip-s" id="chip-cam">…</span><span class="chip-s" id="chip-disk">…</span></div>
     <button id="btn-logout" class="ghost">Sair</button>
   </header>
 
@@ -1245,7 +1265,19 @@ function renderFileList() {
 }
 
 /* =============================== LOOP PRINCIPAL =============================== */
+// Câmera on/off: teste de conexão feito pelo servidor (serviço camera). Verde = responde, vermelho = não responde, cinza = não sei.
+function renderCam(online) {
+  const c = $('chip-cam');
+  c.innerHTML = '<i></i>'; c.append(online === true ? 'Câmera on' : online === false ? 'Câmera off' : 'Câmera ?');
+  c.className = 'chip-s ' + (online === true ? 'ok' : online === false ? 'bad' : 'unk');
+  c.title = online === true ? 'Câmera: responde na rede' : online === false ? 'Câmera: sem resposta (desligada, sem energia ou fora da rede?)' : 'Câmera: estado desconhecido (sem resposta do servidor)';
+}
+async function camStatus() {
+  try { const j = await (await api('api/cam/status')).json(); return typeof j.online === 'boolean' ? j.online : null; }
+  catch (e) { return null; }
+}
 async function tick() {
+  camStatus().then(renderCam);          // à parte: um teste lento da câmera não atrasa o resto do cabeçalho
   try { last = await (await api('api/status')).json(); } catch (e) { last = null; }
   renderStatus(last);
   if (!$('tab-rec').hidden) refreshRec();
