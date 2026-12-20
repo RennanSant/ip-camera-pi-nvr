@@ -285,7 +285,9 @@ cmd_deploy() {
   if [ "${#services[@]}" -eq 0 ]; then
     up_cmd="sudo docker compose up -d --build --remove-orphans"
   else
-    up_cmd="sudo docker compose up -d --build --no-deps ${services[*]}"
+    # os serviços do projeto compartilham uma imagem que só o serviço com "build:" constrói: reconstrói antes,
+    # senão "up --no-deps camera" reaproveita a imagem velha e o código novo não entra no container
+    up_cmd="sudo docker compose build && sudo docker compose up -d --no-deps ${services[*]}"
     printf '%s\n' "${services[@]}" | grep -qx web || restart_web=0
   fi
   remote "cd '$REMOTE_DIR' && $up_cmd" || { warn "docker compose up falhou. Para voltar: ./setup.sh rollback"; return 1; }
